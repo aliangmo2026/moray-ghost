@@ -4,7 +4,7 @@
 > Local-first, capability-gated, zero coordinate hallucination.
 > 本地优先 · 能力白名单 · 零坐标幻觉。
 
-![Watch Ghost physically draw a DeepSeek Whale Girl](https://github.com/MoRay/moray-ghost/raw/v0.17.0/docs/assets/fat_fish_drawing_color.gif)
+![Watch Ghost physically draw a DeepSeek Whale Girl](https://github.com/aliangmo2026/moray-ghost/raw/v0.17.0/docs/assets/fat_fish_drawing_color.gif)
 
 **Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!**
 120 outline strokes · 48 K-Means color regions · real bucket + dense-brush fills · 73-frame GIF (2.68 MiB).
@@ -88,7 +88,7 @@ RSS −417MB.
 ## 📦 Quick start
 
 ```powershell
-git clone https://github.com/MoRay/moray-ghost.git
+git clone https://github.com/aliangmo2026/moray-ghost.git
 cd moray-ghost
 .\start.ps1
 ```

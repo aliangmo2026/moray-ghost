@@ -105,7 +105,7 @@ Moray-Ghost is a **local-first Windows GUI agent engine**: mss capture + local O
 ### Windows one-click / 一键
 
 ```powershell
-git clone https://github.com/MoRay/moray-ghost.git
+git clone https://github.com/aliangmo2026/moray-ghost.git
 cd moray-ghost
 .\start.ps1
 ```

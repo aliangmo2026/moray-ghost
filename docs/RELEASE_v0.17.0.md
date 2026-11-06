@@ -248,6 +248,6 @@ GitHub Release 文案已写入 `docs/GITHUB_RELEASE_v0.17.0.md`：
 
 - 标题建议：`v0.17.0 - The Industrial GUI Agent Engine (Stable)`
 - Choose a tag：`v0.17.0`
-- 描述直接粘贴该文件内容（把 `MoRay` 换成实际 GitHub owner/repo 如果不同）
+- 描述直接粘贴该文件内容（仓库 remote 为 `aliangmo2026/moray-ghost`，URL 已对齐）
 - 发布前确认 `v0.17.0` tag 已推送（GitHub Desktop: Repository → Push tags，
   或 `git push origin master --tags`）
