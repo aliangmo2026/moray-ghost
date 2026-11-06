@@ -1,4 +1,6 @@
-# moray-ghost
+# 👻 Moray-Ghost: The First Industrial-Grade, Secure, Local-VLM GUI Agent Engine
+
+> **Give your AI hands and eyes. 让 AI 真正接管你的桌面，告别昂贵的云端 API 和致命的坐标幻觉。**
 
 ![version](https://img.shields.io/badge/version-0.17.0-blue)
 ![python](https://img.shields.io/badge/python-3.12.2-3776AB?logo=python&logoColor=white)
@@ -14,17 +16,199 @@
 
 <p align="center"><sub><a href="docs/assets/fat_fish_final.png">final frame</a> · self-built mspaint · 120 outline strokes · 48 K-Means color regions (bucket + dense-brush fallback) · GIF accelerated</sub></p>
 
-Windows 桌面自动化本地服务（v0.17.0）：**mss 极速截图 + 授权式 pyautogui 动作 + 宏录制/安全重放 + 任务生命周期 + 环境感知 + 视觉反哺 Heal + 多 Agent 任务队列 + Web 监控面板 + 官方 Python SDK + MCP Server（Stdio，任意 AI Agent 即插即用，v0.14 起带 Resources 免工具看屏）+ 本地 VL 感知（rapidocr / llama-cpp CUDA GGUF，2B/7B 档位 + CV+VL 混合图标定位）+ GUI RAG（OCR+CV 编号元素表 → VLM 只回 target_id）+ Ghost Guard（点击前动态高危词门禁 → PENDING_APPROVAL / 人工审批令牌）+ v0.17 并发调度与虚拟输入通道（按 hwnd 细粒度窗口锁 / 4 工作池并发任务 / channel=virtual 的 PostMessage 后台输入 + 128px 可观测性校验 + physical 自动降级审计 / physical 默认路径零改动）+ v0.16 工业级物理操控引擎（多段抬笔 subpaths / 几何原语 primitives / 笔宽 brush_width / 尖角保留 preserve_corners / 图像自动复刻 sketch_from_image / 画布感知 canvas_info / dry_run 安全预演 / 极简响应 + 256px 缩略图）+ v0.7 绝对防御 + v0.7.1 企业级安全 + v0.7.2 极限安全 + v0.14 多屏混合 DPI 坐标对齐与长时挂机保障 + v0.15 快慢双系统（System1 弹窗反射脑）/ 跨平台驱动抽象 app/platforms/ / 自我进化技能库（pynput 行为克隆 + VLM 语义标注）**。
+Moray-Ghost is a **local-first Windows GUI agent engine**: mss capture + local OCR/VLM + GUI RAG + capability-gated physical/virtual input + SDK/MCP. No cloud keys, no coordinate hallucination, no blind clicks.
 
-> 📜 **[致开源社区的公开信（中英双语）](docs/OPEN_LETTER.md)** · 📦 **[v0.15.0 Release Notes](docs/RELEASE_v0.15.0.md)** · 🚀 **[v0.17.0 Release Notes（并发调度与虚拟输入通道）](docs/RELEASE_v0.17.0.md)**
+> 一个本地优先的 Windows GUI Agent 引擎：截屏 + 本地 OCR/VLM + GUI RAG + 能力白名单物理/虚拟输入 + SDK/MCP；不要云端 Key，不要坐标幻觉，不要盲点。
 
-只监听 `127.0.0.1:8030`；绝不触碰 `D:\MoRay`（主仓）。
+---
 
-## 🎬 v0.12 实战实拍（GUI RAG + Ghost Guard，自建本地靶窗，绝不连接真实账户/微信）
+## 🚀 Why Moray-Ghost? / 为什么选我们？
+
+| The Problem / 行业痛点 | The Ghost Solution / 我们的绝杀 |
+| :--- | :--- |
+| **Cloud latency / 云端太慢** | **Local vision / 本地视觉**：Qwen2-VL 2B/7B GGUF + llama.cpp；GPU 2B 定向 TTFT **0.68s**，断网也能跑。 |
+| **Coordinate hallucinations / 瞎点乱点** | **GUI RAG**：OCR + OpenCV + win32 元素表 → 编号候选；VLM 只回 `target_id`，**0 坐标幻觉**；多候选歧义时 409 拒绝，绝不猜。 |
+| **Dangerous actions / 高危删库** | **Ghost Guard + Zero-Trust**：点击前局部 OCR 高危词、UAC 提权 FATAL、能力进程白名单、fail-closed；拒绝发生在**零输入之前**，全量审计。 |
+| **Token burning / 烧钱** | **Smart bandwidth / 极致压缩**：`draw_trajectory` / `sketch_from_image` 默认**零截图**，只回 `{ok,bbox,points_count,elapsed_ms}` 元数据；需要“看一眼”时按需拉 256px thumb。 |
+| **Single task / 只能单任务** | **v0.17 concurrency**：默认 **4 worker** 任务池 + **按 root hwnd 的细粒度窗口锁**；不同窗口真并行，同窗口严格串行；`GHOST_MAX_CONCURRENT_TASKS=1` 一键退回 v0.16 FIFO。 |
+| **Physical mouse hijacked / 抢鼠标** | **v0.17 virtual channel**：`channel=virtual` 用 PostMessage 投递 `WM_CHAR` / `WM_LBUTTON*` / `WM_MOUSEMOVE`；**物理鼠标零位移、不抢前台**；128px PrintWindow/WM_GETTEXT 校验，无效果才审计降级 physical。 |
+| **One OS only / 只能 Windows** | **Platform abstraction**：`BaseScreen` / `BaseInput` 契约；Windows 真身；macOS/Linux 是诚实的 `NotImplementedError` 骨架，绝不假装能跑。 |
+
+---
+
+## ✨ Key Features / 核心特性
+
+- 🎨 **Sketch from Image / 图像自动复刻** — Canny + Douglas-Peucker 线稿；K-Means 分区 + 油漆桶/密集笔刷填色；Ghost 用真实鼠标一笔一笔画出来。Line/color 双模式、`dry_run` 预演、`canvas_info` 画纸检测、`preserve_corners` 保尖。
+- ⚡ **Background Virtual Input / 后台虚拟输入** — `channel=virtual` 直投目标 hwnd；`WM_CHAR` 支持中文/emoji；`WM_MOUSEMOVE(MK_LBUTTON)` 拖拽；128px 像素/WM_GETTEXT 校验；`virtual_fallback=false` 时无效果必须 409，绝不假装成功。
+- 🧠 **Local VLM + GUI RAG** — RapidOCR + Qwen2-VL 2B/7B；OCR/CV/win32 三方合并元素表；VLM 选 `target_id`，不解析坐标；元素级 `dangerous` 标记 + 人工审批令牌。
+- 🛡️ **Zero-Trust Security** — 窗口/键盘黑名单、UAC FATAL、能力白名单、Ghost Guard 动态高危词、Fail-Safe 四角、硬超时/频率熔断、JSONL 审计（token 指纹，不落原文）。
+- 🔌 **Native MCP** — `mcp_server.py` 官方 Stdio Server；7 Tools + Resources；Cursor / Claude Desktop 即插即用；身份与能力白名单由环境注入。
+- 🖥️ **Industrial Drawing Engine** — `subpaths` 多段抬笔（段间绝不连线）、`primitives` 几何原语、`brush_width`、`canvas_info`、`dry_run`、极简响应 + 256px 缩略图。
+- 🌐 **CDP Browser Channel** — Playwright `connect_over_cdp`；点击/填表/滚动/截图；DOM 文本 Ghost Guard；与原生动作同一冻结/令牌/审计语义。
+- 📈 **Self-Evolving Skills** — pynput 静默录制点击/打字/滚动；点击帧 + VLM 语义标注；SQLite 技能库；回放走 `run_action` 全门禁，噪声点击可容忍跳过。
+- 🧩 **Cross-Platform Drivers** — Windows 真身；macOS/Linux 骨架；`app/platforms/` 按 `sys.platform` 动态加载，单一模块状态零分裂。
+
+---
+
+## 🎬 Demo Reel / 实战实拍
+
+| Native GUI RAG + Ghost Guard | Browser Form + Ghost Guard | CAD Command Stream |
+| :---: | :---: | :---: |
+| [![GUI RAG](docs/assets/gui_rag_form_final.png)](docs/assets/gui_rag_form_guard.gif) | [![Browser Guard](docs/assets/browser_form_final.png)](docs/assets/browser_form_guard.gif) | [![CAD](docs/assets/cad_drawing_final.png)](docs/assets/cad_drawing.gif) |
+| 原生 Tk 表单：RAG 选号填表；危险按钮 409，人工审批后才执行。 | 本地浏览器 CDP 填表 / 提交 / 删除；DOM 文本 Guard + 审批。 | 自建迷你 CAD：10 条键盘命令流 → DXF + 像素 + VLM 三重验证。 |
+
+> Click any thumbnail for the full GIF. 点击缩略图查看完整 GIF。
+
+---
+
+## 🧪 Test Coverage / 测试战报
+
+> We don't just build it; we break it to make it bulletproof.
+> 不是“能跑”，是“被反复打穿后仍然全绿”。
+
+| Signal / 指标 | Result / 实测 |
+| :--- | :--- |
+| **v0.17 regression matrix** | **442 / 442** |
+| Full suite / 全套件 | **500+ checks across 20+ suites** |
+| Redline security / 红线安全 | **100%** UAC / blacklist / capability intercepts，零输入 |
+| Concurrency / 并发 | 4 virtual typing + 4 virtual drawing in **4.33s**；**141 / 141** physical mouse samples undisturbed |
+| Task pool / 任务池 | **4 running + 1 queued → 5 done in 9.0s**；无死锁/无 INTERNAL_ERROR |
+| Industrial drawing / 工业画图 | **65 / 65**；120 strokes / 1659 points / 8.5s |
+| DPI / multi-monitor | 3×3 grid round-trip **0px** error |
+| Long-run resources / 长跑 | 100 analyze + 100 draws: **GDI Δ+2, USER Δ0, RSS −417MB** |
+
+<details>
+<summary><b>Full v0.17 regression ledger / 完整账本</b></summary>
+
+| Suite | Pass |
+|---|---|
+| `test_v17_concurrent_virtual.py` | **42/42** |
+| `test_v16_industrial_draw.py` | **65/65** |
+| `test_v12_gui_rag.py` | **44/44** |
+| `test_v072_extreme.py` | **40/40** |
+| `test_v071_security.py` | **37/37** |
+| `test_v07_redline.py` | **40/40** |
+| `test_v050_platform.py` (`GHOST_MAX_CONCURRENT_TASKS=1`) | **33/33** |
+| `test_breaker_r3.py` (default 4 workers) | **16/16** |
+| `test_v15_system1.py` | **47/47** |
+| `test_v15_skills.py` | **28/28** |
+| `test_v15_platforms.py` | **21/21** |
+| `test_v14_dpi.py` | **20/20** |
+| `test_v06_actionlog.py` | **9/9** |
+
+</details>
+
+---
+
+## ⚡ Quick Start / 60 秒起飞
+
+### Windows one-click / 一键
+
+```powershell
+git clone https://github.com/MoRay/moray-ghost.git
+cd moray-ghost
+.\start.ps1
+```
+
+> **Local-only**: binds `127.0.0.1:8030`; no cloud keys, no telemetry, never touches `D:\MoRay`.
+
+### Manual / 手动
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python run.py
+```
+
+### Python SDK / Agent 接入
+
+```python
+from sdk import GhostClient
+
+ghost = GhostClient(agent_id="my-agent", allowed_windows=["notepad.exe", "mspaint.exe"])
+ghost.environment.check()
+ghost.action.type("Hello from Ghost", hwnd=notepad_hwnd, channel="virtual")
+ghost.draw.sketch_from_image("path/to/image.png", mode="line", hwnd=paint_hwnd)
+```
+
+- Need a window handle? `ghost.window.list()`.
+- Full SDK: [sdk/README.md](sdk/README.md) · MCP: [docs/MCP_接入指南.md](docs/MCP_接入指南.md).
+- One-click installer: `start.ps1`; model download: `一键下载模型.bat` / `download_models.py`.
+
+---
+
+<a id="architecture"></a>
+
+## 🏗 Architecture / 架构
+
+```mermaid
+flowchart TB
+    subgraph AGENT["主仓 / Any Agent · vision + planning"]
+        A["业务编排 · 视觉识图 · 指令生成"]
+    end
+    subgraph SDK["SDK · sdk/GhostClient（requests only）"]
+        S["task · action · draw · skill · window · system<br/>X-Ghost-Token · X-Agent-Id"]
+    end
+    subgraph API["FastAPI @127.0.0.1:8030 · /api/ghost/*"]
+        MW["token 中间件 · 身份上下文<br/>冻结门禁 · 环境门禁 · 生产输入源过滤"]
+    end
+    subgraph SCHED["v0.17 调度层"]
+        TQ["task_queue · 默认 4 workers<br/>GHOST_MAX_CONCURRENT_TASKS=1 → v0.16 FIFO"]
+        AL["action_locks · per-root-hwnd RLock<br/>+ global fallback"]
+    end
+    subgraph EXEC["执行器 · controller.run_action 唯一咽喉"]
+        CT["UAC FATAL · 窗口/键盘黑名单 · 能力令牌<br/>Ghost Guard · Fail-Safe · 硬超时 · 频率熔断"]
+        VI["virtual_input · PostMessage<br/>WM_CHAR / WM_LBUTTON* / drag / 128px verify"]
+        PH["physical · pyautogui / mouse_event<br/>ACTION_LOCK 全局物理串行"]
+    end
+    subgraph PERCEPTION["感知层"]
+        MS["mss 单线程 BitBlt 抓屏"]
+        OCR["RapidOCR + OpenCV"]
+        VL["Qwen2-VL 2B/7B · llama.cpp CUDA"]
+        GR["GUI RAG · OCR+CV+win32 元素表 → target_id"]
+        SK["sketch / canvas / geometry · 图像复刻"]
+    end
+    subgraph SAFETY["安全与审计"]
+        EST["Ctrl+Alt+Q 急停 · janitor 清道夫"]
+        AUD[("ghost_audit.jsonl<br/>token fingerprint")]
+    end
+    A -->|HTTP + X-Ghost-Token| S --> API --> TQ --> AL --> CT
+    CT --> VI
+    CT --> PH
+    CT --> MS
+    CT --> OCR
+    CT --> VL
+    CT --> GR
+    CT --> SK
+    EST -.-> AUD
+    CT -.->|every action / deny| AUD
+```
+
+> **Concurrency contract**: virtual actions on different root hwnds run in parallel; same hwnd serializes; physical input remains globally serialized because the OS has one cursor. `GHOST_MAX_CONCURRENT_TASKS=1` restores strict v0.16 FIFO.
+
+---
+
+## 📚 Deep Dive / 深入文档
+
+- 🏗 [Architecture details / 分层细节](#architecture-details)
+- ⚡ [Detailed Quick Start / 详细命令](#quick-start-detailed)
+- 🛡 [Security model / 安全模型](#security-model)
+- 📡 [API contract / 接口契约](#api-contract)
+- 🧵 [Multi-Agent queue / 多 Agent 任务队列](#task-queue)
+- 🐍 [Python SDK](#sdk)
+- 🗂 [Directory / 目录结构](#directory)
+- ⚠️ [Known limitations / 已知限制](#limitations)
+- 🚀 [v0.17.0 Release Notes](docs/RELEASE_v0.17.0.md)
+- 📜 [Open Letter / 致开源社区公开信](docs/OPEN_LETTER.md)
+- 📦 [v0.15.0 Release Notes](docs/RELEASE_v0.15.0.md)
+
+> **Local-only by design**: binds `127.0.0.1:8030`; never touches `D:\MoRay`（主仓）。
+
+## 🎬 Legacy Demo · v0.12 GUI RAG + Ghost Guard（44/44，自建本地靶窗）
 
 | 原生 Tk 表单：RAG 选号填表 → 保存 → Guard 拦截删除 → 人工审批 | 本地浏览器表单：CDP 填表 → Guard 拦截删除/退出 → 人工审批 |
 |---|---|
-| ![GUI RAG 原生表单](docs/assets/gui_rag_form_guard.gif) | ![GUI RAG 浏览器表单](docs/assets/browser_form_guard.gif) |
+| [![GUI RAG 原生表单](docs/assets/gui_rag_form_final.png)](docs/assets/gui_rag_form_guard.gif) | [![GUI RAG 浏览器表单](docs/assets/browser_form_final.png)](docs/assets/browser_form_guard.gif) |
 
 零坐标幻觉：控件 bbox 全部来自像素/句柄，VLM 只做选择题（回 `target_id`）；
 10 控件召回 10/10、IoU 最小 0.965、中心误差 ≤0.5px。点击前 Ghost Guard
@@ -308,43 +492,11 @@ Windows 桌面自动化本地服务（v0.17.0）：**mss 极速截图 + 授权�
 4. **关闭验证只认"自己开的 hwnd 已消失"**，不得以"桌面上没有 XX 窗口了"作为通过依据。
 5. **证据链**：测试输出必须打印自己创建的 hwnd 及其销毁结果；不得引用/展示用户窗口内容。
 
-## 架构总览
+<a id="architecture-details"></a>
 
-### 架构图（Mermaid：主仓 → SDK → API → 执行器 → 物理层）
+## 架构总览（详细文本版）
 
-```mermaid
-flowchart TB
-    subgraph MAIN["主仓 / 任意 Agent（Iris 视觉 + 任务规划）"]
-        M["业务编排 · 视觉识图 · 指令生成"]
-    end
-    subgraph SDK["SDK 层 · sdk/ GhostClient（仅依赖 requests）"]
-        S["task · action · macro · window · system<br/>X-Ghost-Token 鉴权 · X-Agent-Id 队列归属"]
-    end
-    subgraph API["API 层 · FastAPI @127.0.0.1:8030 · /api/ghost/*"]
-        MW["token 中间件 → 身份上下文（token 指纹/来源地址/agent）<br/>冻结门禁 GHOST_FROZEN · 环境门禁 SYSTEM_NOT_READABLE<br/>v0.7.1 生产输入源过滤 → 403 SOURCE_DENIED"]
-    end
-    subgraph EXEC["执行器层"]
-        TQ["task_queue · FIFO 单调度线程（串行上桌面）"]
-        TR["task_runner · 状态机 + capabilities 注入 + post_assert 防幻觉"]
-        CT["controller.run_action · 唯一动桌面咽喉<br/>全局串行锁 · 坐标/漂移/Fail-Safe 防线<br/>v0.7 三道门禁（窗口黑名单 / 键盘黑名单 / 能力令牌）"]
-        EST["estop 急停热键 Ctrl+Alt+Q · janitor 异常清道夫"]
-    end
-    subgraph PHYS["物理层"]
-        PY["pyautogui 输入原语（按键/鼠标强制释放）"]
-        MS["mss 单线程抓屏（BitBlt 收口）"]
-        W32["win32 窗口定位 / 黑名单进程解析"]
-        KB["keyboard 系统级键盘钩子"]
-    end
-    AUD[("结构化审计<br/>data/ghost_audit.jsonl")]
-    M -->|"sdk.GhostClient · HTTP + Token"| S --> API
-    API --> TQ --> TR --> CT
-    CT --> PY
-    CT --> MS
-    CT --> W32
-    EST --> KB
-    CT -.->|"每次动作/拒绝入账"| AUD
-    EST -.->|"急停事件入账"| AUD
-```
+> v0.17 架构图见顶部 [Architecture / 架构](#architecture)；以下是分层细节与各层职责。
 
 ### 分层细节（文本版）
 
@@ -358,8 +510,9 @@ flowchart TB
 HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
    │      token 中间件 · 冻结门禁（GHOST_FROZEN） · 环境门禁（锁屏/UAC → 503 SYSTEM_NOT_READABLE）
    ▼
-任务队列  app/core/task_queue.py（v0.5）
-   │      FIFO 单调度线程串行派发：created → queued → running → done | degraded | canceled
+任务队列  app/core/task_queue.py（v0.17 工作池）
+   │      默认 4 workers 按 FIFO 取任务并发执行（GHOST_MAX_CONCURRENT_TASKS=1 → v0.16 严格 FIFO）
+   │      created → queued → running → done | degraded | canceled；freeze 取消全部运行中任务
    │      X-Agent-Id 状态隔离（跨 Agent → 403 AGENT_FORBIDDEN） · queue_position 排位
    │      emergency stop：清空队列 + 冻结（/dashboard 同款大按钮）
    ▼
@@ -368,8 +521,12 @@ HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
    │      post_assert 后置断言——断言未过 → degraded「指令可能错误」，防幻觉）
    │      任一步失败 → degraded 挂起（fail 快照 + 现场截图，等主仓处置）→ resume 从失败步重排队
    ▼
-统一安全管道  app/core/controller.py + safety_gate.py（v0.7 绝对防御）
-   │      全局动作串行锁 · 坐标防线（越界/Fail-Safe 角点/漂移>3px） · Fail-Safe 常开 · 前后审计截图
+统一安全管道  app/core/controller.py + action_locks.py + virtual_input.py + safety_gate.py（v0.17）
+   │      按 root hwnd 细粒度窗口锁：不同窗口真并行、同窗口严格串行（无目标窗口退全局锁）
+   │      channel=physical：ACTION_LOCK 全局物理串行（全系统一套鼠标键盘）
+   │      channel=virtual：PostMessage 直投 hwnd，不碰物理鼠标；128px 像素/WM_GETTEXT 校验，
+   │                       无效果才审计降级 physical；UAC/黑名单/能力令牌/Ghost Guard 一视同仁
+   │      坐标防线（越界/Fail-Safe 角点/漂移>3px） · Fail-Safe 常开 · 前后审计截图
    │      v0.6：drag 平滑轨迹（起点+终点归属门禁、逐点 Fail-Safe、finally 强制释放鼠标键）
    │            scroll 平滑分片（作用点归属门禁） · 动作日志入账点（input_audit 同咽喉）
    │      v0.7：窗口黑名单（cmd/Terminal/UAC/格式化/删除…→ 403 HIGH_RISK_WINDOW，锁前早杀+锁内落点复核）
@@ -388,6 +545,8 @@ HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
         GET /api/ghost/dashboard/state · GET /api/ghost/actions/recent（+ /actions/thumb/{name}）
 反哺面：POST /api/ghost/macro/{id}/heal（主仓 Iris 视觉回填锚点，乐观锁 version）
 ```
+
+<a id="security-model"></a>
 
 ## 安全模型
 
@@ -443,7 +602,9 @@ HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
   失败路径（Fail-Safe / ActionError / 未预期异常）同样清场——绝不把"按住"状态
   泄漏给系统。
 
-## 快速开始
+<a id="quick-start-detailed"></a>
+
+## 详细快速开始 / Detailed Quick Start
 
 ```powershell
 .\start.ps1                                   # 首次运行自动建 .venv 装依赖并启动
@@ -468,6 +629,8 @@ HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
 > **急停**：网页 `/dashboard` 大红按钮，或随时按 **Ctrl+Alt+Q**（系统级热键，
 > 一按进程立刻退出并释放全部按键鼠标）。**单实例**：重复启动第二个实例会直接
 > `FATAL` 退出（互斥体 + 端口双门禁）。
+
+<a id="api-contract"></a>
 
 ## 接口契约（v0.2）
 
@@ -685,6 +848,8 @@ rect 为物理像素 `[l,t,r,b]`（GetWindowRect 原值，不收敛到屏幕边�
 时启用 HMAC Intent Token（`intent.<payload_b64>.<sig_b64>`，nonce 落
 `used_nonces` 防重放）。
 
+<a id="task-queue"></a>
+
 ## 多 Agent 任务队列（v0.5）
 
 请求头 `X-Agent-Id` 标识调用方（缺省 = 本机运维方，向后兼容旧脚本）：
@@ -711,6 +876,8 @@ rect 为物理像素 `[l,t,r,b]`（GetWindowRect 原值，不收敛到屏幕边�
 - 数据源 `GET /api/ghost/dashboard/state`（免 token 只读快照）：frozen / queue_depth /
   running / queued。
 
+<a id="sdk"></a>
+
 ## 官方 Python SDK（v0.5）
 
 `sdk/` 目录，依赖仅 `requests`，其他 Agent 拷走即用（完整文档 [sdk/README.md](sdk/README.md)）：
@@ -730,6 +897,8 @@ view = client.task.run(steps=[{"kind": "wait", "ms": 500}])   # 建+启+自动�
 
 根目录 `sdk_example.py` 是可跑通的全链路演示（体检/截图/单步动作/任务/degraded 处置）。
 
+<a id="directory"></a>
+
 ## 目录结构
 
 ```
@@ -738,13 +907,15 @@ app/api/routes.py           /health /screenshot /execute_action
 app/api/task_routes.py      /task/* + /tasks + /emergency_stop（v0.5）
 app/api/dashboard_routes.py /dashboard 页面 + /dashboard/state（v0.5）
 app/api/macro_routes.py     /macro/*（501 占位 + 只读列表/详情）
-app/core/task_queue.py      任务 FIFO 调度器 + Agent 队列 + 冻结状态机（v0.5）
+app/core/task_queue.py      v0.17 任务工作池（默认 4 workers）+ Agent 队列 + 冻结状态机；=1 退回 v0.16 FIFO
+app/core/action_locks.py    v0.17 按 root hwnd 细粒度窗口锁 + 全局兜底 + 并发统计
+app/core/virtual_input.py   v0.17 虚拟输入（PostMessage/WM_CHAR/鼠标消息 + 128px 校验 + 合成笔实验）
 app/core/task_runner.py     任务状态机（created→queued→running→…）
 app/core/config.py          .env、常量、DB 路径（v0.7.1：GHOST_ENV / 急停热键 / 审计路径）
 app/core/screen_mss.py      thread-local mss + 编码 + 截图保留修剪（v0.14）+ 虚拟屏/DPI 自检
 app/core/dpi_awareness.py   v0.14 进程 DPI 感知收口（Per-Monitor V2 / HRESULT 检查 / 档位如实上报）
 app/core/backend.py         InputBackend 抽象 + PyAutoGUIBackend（v0.14 绝对+相对双段落点：归一化量化修正 + 越界拒绝）
-app/core/controller.py      统一安全管道（锁 + Fail-Safe + 前后截图 + v0.7.1 输入源门禁 + v0.12 Ghost Guard 点击前局部 OCR）
+app/core/controller.py      v0.17 统一安全管道（细粒度窗口锁 / virtual+physical 通道 / Fail-Safe / 审计 / Ghost Guard）
 app/core/safety_gate.py     安全红线（窗口/键盘/能力令牌）+ v0.12 dynamic_guard 动态高危词 + 审批令牌
 app/core/auth.py            token 校验（静态 + HMAC Intent Token 可开关）
 app/core/single_instance.py v0.7.1 单实例命名互斥体 + 端口预检（防多开）
@@ -756,6 +927,10 @@ app/core/breaker.py         v0.7.2 动作频率熔断（窗口/连续双阈值 �
 app/core/vl_driver.py       v0.8.0 VL 感知（native/ocr/llama/mock 四后端 + 路由分流 + 匹配铁律；v0.9 GPU/OCR 标签复核；v0.9.1 describe；v0.12 GUI RAG 编号元素 + target_id 选号 + 检索缓存）
 app/core/icon_grid.py       v0.9 CV 图标粗筛 + 编号 contact sheet（混合定位）
 app/core/trajectory.py      v0.9.1 绘制资产：Chaikin 平滑 + 降采样 + HSV 色板定位
+app/core/geometry.py        v0.16 几何原语展开（circle/ellipse/arc/line/rect/polygon/bezier；frac 坐标）
+app/core/canvas.py          v0.16 画纸 CV 检测 + dry_run 五类越界警告
+app/core/sketch.py          v0.16 图像复刻规划（Canny/DP 线稿 + K-Means 分色 + 画布适配/分块）
+app/core/brush.py           v0.16 Paint 笔宽调档（经典版 OCR；2025 图标版如实降级）
 app/core/browser_driver.py  v0.6 CDP 浏览器接管（v0.12 DOM 文本 Ghost Guard + screenshot 录制原语）
 app/api/vl_routes.py        v0.8.0 POST /vl/analyze（v0.9 target/hybrid；v0.9.1 + /vl/describe；v0.12 + /vl/elements /vl/ground）
 app/api/draw_routes.py      v0.9.1 POST /draw_trajectory（取色+落笔复合动作，全安全管道）
@@ -774,11 +949,17 @@ scripts/_v13_cad_console.py   v0.13 自建迷你 CAD 控制台靶窗（RECT/CIRC
 scripts/test_v14_dpi.py       v0.14 多屏/混合 DPI：模拟换算 + 实机往返 + Tk 点击闭环（20 checks）
 scripts/test_v14_stress.py    v0.14 长时压测：analyze/draw 各 100 次 + GDI/RSS/GPU/截图采样与泄漏判定
 scripts/test_v14_mcp_resources.py v0.14 MCP Resources 协议验收（8 checks）
+scripts/test_v16_industrial_draw.py v0.16 工业画图验收：subpaths/圆环/保尖/线稿复刻/笔宽（65 checks）
+scripts/test_v17_concurrent_virtual.py v0.17 并发+虚拟通道验收：窗口锁/任务池/WM_CHAR/画布/降级（42 checks）
+scripts/test_showcase_fat_fish.py v0.17 README 线稿首图：自建 mspaint + 画布局部录屏
+scripts/test_showcase_fat_fish_color.py v0.17 README 彩色首图：K-Means 分区 + 桶填/密集笔刷 + 录屏
 scripts/_v12_form_target.py   v0.12 自建 Tk 表单靶窗（10 控件，危险按钮仅本地回显）
 scripts/make_whale_cover.py  v0.9.1 官方封面生成（docs/assets/whale_cover.html）
 docs/底层物理控制.md         v0.9.1 物理层三大踩坑：SetCursorPos/ctypes 污染/闭合线合并
 docs/v0.8-design.md         v0.8.0 vl_driver + mcp_server 设计结构（与实现同步）
 docs/v0.12-design.md        v0.12 GUI RAG + Ghost Guard 设计/契约/准确率/踩坑
+docs/RELEASE_v0.17.0.md     v0.17 Release Notes：并发/虚拟通道/彩色首图/回归账本
+docs/BACKLOG.md             待办与已知边界（UWP point_root、CDP watchdog 等）
 docs/MCP_接入指南.md         Cursor/Claude Desktop 接入 + 模型下载放置 + 排障
 docs/assets/gui_rag_form_guard.gif    v0.12 原生 Tk 表单实战（RAG 选号/填表/Guard 拦截/审批）
 docs/assets/browser_form_guard.gif    v0.12 本地浏览器表单实战（CDP 填表/Guard/审批）
@@ -792,6 +973,8 @@ scripts/test_v050_platform.py  v0.5 验收：队列/隔离/冻结/面板/SDK（�
 scripts/smoke.py            冒烟：health / screenshot / 401 / click / failsafe / macro
 run.py  start.ps1  .env.example  requirements.txt（v0.7.1 全部 == 锁定）
 ```
+
+<a id="limitations"></a>
 
 ## 已知限制（含 v0.12）
 
@@ -813,3 +996,14 @@ run.py  start.ps1  .env.example  requirements.txt（v0.7.1 全部 == 锁定）
   OCR 误读可能漏拦/误杀。拖拽起点不做过 OCR Guard（绘图性能取舍）；审批
   令牌是静态共享密钥（无 per-action nonce/TTL），安全边界依赖令牌保密 +
   审计 + 人工控制台。
+- **v0.17 virtual channel**：Win11 新版画图（WinUI 内容岛）/部分 Electron 控件会
+  忽略 PostMessage → virtual 如实 409 或审计降级 physical；合成笔
+  `InjectSyntheticPointerInput` 实验层 4 笔仅 1 笔落墨，默认关闭。virtual 必须
+  显式 `hwnd` 且目标进程在能力白名单内；宏录制/重放仍固定 physical（步骤不写
+  `channel`）。
+- **v0.17 concurrency**：任务池默认 4 workers；不同窗口可并行，同窗口由 hwnd 锁
+  串行动作，但两个任务仍可能在步骤边界交错。physical 通道因系统只有一套鼠标键盘
+  仍全局串行；`GHOST_MAX_CONCURRENT_TASKS=1` 恢复 v0.16 严格 FIFO。
+- **README 展示画**：彩色鲸鱼娘是风格化“涂色书”复刻，不是像素级复制；线稿由
+  Canny/Douglas-Peucker 简化，彩色版 34 区桶填 + 14 区密集笔刷兜底（13 成功，
+  1 个 361px 小区留白）。GIF 400×559 / 73 帧 / 8.3s / 2.68 MiB。

@@ -174,6 +174,7 @@ v0.17 套件 D 段：线程 A 记事本 virtual 打字 ×4 + 线程 B 经典画�
 - `docs/assets/fat_fish_final.png`（彩色最终帧）
 - `docs/assets/fat_fish_final_line.png`（线稿最终帧）
 - `docs/RELEASE_v0.17.0.md`
+- `docs/GITHUB_RELEASE_v0.17.0.md`（可直接粘贴到 GitHub Release 的文案）
 
 修改：
 - `app/core/controller.py`（channel 路由 / 窗口锁 / virtual 执行 / 降级审计）
@@ -221,3 +222,32 @@ v0.17 套件 D 段：线程 A 记事本 virtual 打字 ×4 + 线程 B 经典画�
 README 顶部（徽章下方）放置彩色 GIF，英文说明：
 
 > Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!
+
+---
+
+## 9. README 预告片 & GitHub Release
+
+README 第一页已按“好莱坞预告片”结构重排（中英双语）：
+
+1. **视觉暴击**：彩色鲸鱼娘 GIF（400×559 / 2.68 MiB）+ 一句话定位
+   “Give your AI hands and eyes.”
+2. **Why Moray-Ghost?**：云端延迟 / 坐标幻觉 / 高危操作 / Token 烧钱 / 单任务 /
+   抢鼠标 / 单平台——七组痛点逐条对照。
+3. **Key Features**：图像复刻、后台虚拟输入、本地 VLM + GUI RAG、Zero-Trust、
+   MCP、工业画图、CDP、技能克隆、跨平台抽象。
+4. **Demo Reel**：GUI RAG / 浏览器 Guard / CAD 命令流（缩略图链接完整 GIF）。
+5. **Test Coverage**：442/442 核心矩阵 + 500+ 全套件 + 红线 100% + 并发/长跑数据；
+   完整账本折叠在 `<details>`。
+6. **Quick Start**：`start.ps1` 一键 / 手动 venv / SDK 示例。
+7. **Architecture**：v0.17 Mermaid（4 worker 池 + per-hwnd 窗口锁 +
+   virtual/physical 双通道 + 感知层 + 审计）。
+8. **Deep Dive**：原有架构细节 / 安全模型 / API / 队列 / SDK / 目录 / 限制全部保留，
+   用显式 HTML anchor 链接。
+
+GitHub Release 文案已写入 `docs/GITHUB_RELEASE_v0.17.0.md`：
+
+- 标题建议：`v0.17.0 - The Industrial GUI Agent Engine (Stable)`
+- Choose a tag：`v0.17.0`
+- 描述直接粘贴该文件内容（把 `MoRay` 换成实际 GitHub owner/repo 如果不同）
+- 发布前确认 `v0.17.0` tag 已推送（GitHub Desktop: Repository → Push tags，
+  或 `git push origin master --tags`）
