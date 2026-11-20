@@ -23,7 +23,7 @@ from app.core import screen_mss  # 先于其他 app 模块：尽早设置 DPI
 from app.core import (auth, authz, audit_sink, backend, config, estop,
                       janitor, macro_store, single_instance, skill_store,
                       task_queue)
-from app.api import browser_routes, dashboard_routes, draw_routes
+from app.api import browser_routes, chapter_routes, dashboard_routes, draw_routes
 from app.api import environment_routes, macro_routes, routes, skill_routes
 from app.api import task_routes, vl_routes, window_routes
 
@@ -228,3 +228,4 @@ app.include_router(dashboard_routes.api_router)
 app.include_router(vl_routes.router)   # v0.8.0 /vl/analyze（需 token，只读）
 app.include_router(draw_routes.router)  # v0.9.1 /draw_trajectory（复合绘制动作）
 app.include_router(skill_routes.router)  # v0.15 阶段三 /skill/*（录制+技能库+回放）
+app.include_router(chapter_routes.router)  # v0.18 网课采集导出（GhostTutor 契约）

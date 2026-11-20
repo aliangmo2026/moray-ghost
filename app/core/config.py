@@ -11,6 +11,13 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE_DIR / "data"
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
 LOG_DIR = BASE_DIR / "logs"
+
+# ---- v0.18 网课采集与导出（跨项目投递 GhostTutor） -------------------------
+# 契约 ghosttutor.chapter.v1 的落地目录：<inbox>/<课程名>/<章节名>.json。
+# 默认直接指向同级 GhostTutor 项目；部署到别的盘/目录时用环境变量覆盖。
+GHOSTTUTOR_INBOX = Path(os.getenv(
+    "GHOSTTUTOR_INBOX", r"E:\GhostTutor\data\inbox"))
+
 DB_PATH = DATA_DIR / "ghost.db"
 ENV_PATH = BASE_DIR / ".env"
 
