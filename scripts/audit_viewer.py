@@ -10,10 +10,17 @@
 
 顶部实时累计 拦截/成功/告警 计数——演示时这就是"安全护城河"的记分牌。
 
+「视觉防呆」（v0.19 赛博朋克化）：跟随模式下检测到拦截事件，除了红色日志，
+还会短暂弹出全屏「⚠ ACCESS DENIED ⚠」贾维斯式红色警告（点击穿透、绝不
+抢焦点、~2s 自动淡出）——评委肉眼可见"防御发生了"。覆盖层由独立进程渲染
+（app/core/alert_overlay.py），查看器进程零 Tk 依赖、崩了也不互相拖累。
+
 用法（标准库实现，零第三方依赖）：
-    .venv\\Scripts\\python.exe scripts\\audit_viewer.py                # 跟随滚动
+    .venv\\Scripts\\python.exe scripts\\audit_viewer.py                # 跟随滚动 + 视觉防呆
     .venv\\Scripts\\python.exe scripts\\audit_viewer.py --lines 50    # 先回放 50 条
     .venv\\Scripts\\python.exe scripts\\audit_viewer.py --errors-only # 只看拦截
+    .venv\\Scripts\\python.exe scripts\\audit_viewer.py --no-overlay  # 关闭全屏警告
+    .venv\\Scripts\\python.exe scripts\\audit_viewer.py --overlay-test  # 预览警告效果后退出
     .venv\\Scripts\\python.exe scripts\\audit_viewer.py --no-follow   # 打完即退
 """
 from __future__ import annotations
@@ -57,6 +64,14 @@ WARN_EVENTS = frozenset({
     "action_throttle", "action_skipped", "step_retry", "step_retry_skipped",
     "virtual_pointer_skipped",
 })
+
+# 「视觉防呆」：这些拦截事件除红色日志外，还弹全屏 ACCESS DENIED 覆盖层。
+OVERLAY_KINDS = {
+    "protected_window_block": "protected",
+    "private_window_block": "private",
+    "uac_fatal": "uac",
+    "read_only_block": "read_only",
+}
 
 # 展示时按优先级挑的关键字段
 _DETAIL_KEYS = ("action", "op", "channel", "x", "y", "process", "title",
@@ -127,9 +142,28 @@ def _header(audit_path: Path, counts: Dict[str, int], following: bool,
     return COLORS["cyan"] + text + RESET
 
 
+def _fire_overlay(row: Dict[str, Any], overlay_duration: float) -> None:
+    """「视觉防呆」：拦截事件 → 全屏 ACCESS DENIED 覆盖层（独立进程渲染）。"""
+    try:
+        from app.core import alert_overlay
+        event = str(row.get("event") or "")
+        kind = OVERLAY_KINDS.get(event, "protected")
+        title = str(row.get("title") or row.get("tab_title") or "")
+        if not title and row.get("action"):
+            title = "action={!r} (blocked pre-execution)".format(
+                str(row.get("action")))
+        alert_overlay.show_access_denied(
+            title=title,
+            token="", kind=kind, detail=str(row.get("detail") or ""),
+            duration=overlay_duration)
+    except Exception:  # noqa: BLE001  安全 UI 绝不打断查看器本身
+        pass
+
+
 def run(audit_path: Path, follow: bool = True, initial_lines: int = 30,
         poll_seconds: float = 0.5, line_filter: str = "",
-        errors_only: bool = False, color: bool = True) -> None:
+        errors_only: bool = False, color: bool = True,
+        overlay: bool = True, overlay_duration: float = 1.9) -> None:
     """实时滚动展示审计文件；文件不存在时跟随模式会等待其出现。"""
     counts: Dict[str, int] = {"red": 0, "green": 0, "yellow": 0}
     if color:
@@ -162,10 +196,13 @@ def run(audit_path: Path, follow: bool = True, initial_lines: int = 30,
             print(render_row(row, color=color), flush=True)
             printed_any = True
             shown += 1
+            if overlay and follow and str(row.get("event")) in OVERLAY_KINDS:
+                _fire_overlay(row, overlay_duration)
 
-    # 初始历史：整文件按行回放最后 N 条（不统计进跟随 offset 之前的计数?——
-    # 计数从历史开始累计，演示时回放段同样进记分牌）。
-    if audit_path.is_file():
+    # 初始历史：整文件按行回放最后 N 条（计数从历史开始累计，演示时回放段
+    # 同样进记分牌）。注意 initial_lines=0 时跳过——lst[-0:] 是整个文件的
+    # Python 切片陷阱，会把全部历史回放出来。
+    if initial_lines > 0 and audit_path.is_file():
         with open(audit_path, "r", encoding="utf-8", errors="replace") as fh:
             history = fh.readlines()
         for raw in history[-max(0, initial_lines):]:
@@ -183,6 +220,10 @@ def run(audit_path: Path, follow: bool = True, initial_lines: int = 30,
             counts[key] = counts.get(key, 0) + 1
             print(render_row(row, color=color), flush=True)
             printed_any = True
+        offset = audit_path.stat().st_size
+    elif audit_path.is_file():
+        # --lines 0：不回放历史，只跟随"从现在起"的新事件（offset 必须先
+        # 跳到文件末尾，否则下方跟随循环会把整个存量文件当成新事件重放）
         offset = audit_path.stat().st_size
     else:
         print("[audit] 文件尚不存在：{}".format(audit_path), flush=True)
@@ -231,16 +272,32 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="只显示红色拦截行")
     parser.add_argument("--plain", action="store_true",
                         help="禁用 ANSI 颜色（重定向到文件时用）")
+    parser.add_argument("--no-overlay", action="store_true",
+                        help="关闭「视觉防呆」全屏 ACCESS DENIED 警告")
+    parser.add_argument("--overlay-duration", type=float, default=1.9,
+                        help="全屏警告显示秒数（默认 1.9）")
+    parser.add_argument("--overlay-test", action="store_true",
+                        help="预览一次全屏警告效果后退出（不读审计文件）")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+    if args.overlay_test:
+        from app.core import alert_overlay
+        fired = alert_overlay.show_access_denied(
+            title="微信支付 - 自建演示靶窗（预览）", token="微信",
+            kind="protected", duration=max(0.8, args.overlay_duration))
+        print("[overlay-test] 派发={}（全屏警告约 {}s 后自动淡出）"
+              .format(fired, args.overlay_duration), flush=True)
+        time.sleep(min(6.0, args.overlay_duration + 1.5))
+        return 0
     run(Path(args.file), follow=not args.no_follow,
         initial_lines=max(0, args.lines), poll_seconds=max(0.05, args.interval),
         line_filter=args.filter, errors_only=args.errors_only,
-        color=not args.plain)
+        color=not args.plain, overlay=not args.no_overlay,
+        overlay_duration=max(0.8, args.overlay_duration))
     return 0
 
 

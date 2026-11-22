@@ -1,0 +1,17 @@
+  Ghost 审计视图：红=拦截 绿=成功 黄=告警
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 0 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==
+16:34:46.516 BLOCK protected_window_block       action=click channel=virtual process=python.exe title='微信支付 - 自建演示靶窗 moat-demo' protected-window window title contains physical-blacklist token '微信' ... trace=tr-moat-pro... hwnd=4719980
+16:34:46.517 403 action                         action=click channel=virtual {'x': 1800, 'y': 680, 'monitor': 1, 'channel': 'virtual'} trace=tr-moat-pro...
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 2 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 2 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 2 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+16:34:50.934 BLOCK private_window_block         action=click channel=virtual process=python.exe title='肖悦-网课自建靶窗 moat-demo' private-account window title contains user red-line token '肖悦' (zero ... trace=tr-moat-pri... hwnd=1181466
+16:34:50.935 403 action                         action=click channel=virtual {'x': 1800, 'y': 1000, 'monitor': 1, 'channel': 'virtual'} trace=tr-moat-pri...
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 4 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 4 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 4 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+16:34:55.357 BLOCK read_only_block              action=type channel=virtual trace=tr-moat-rea...
+16:34:55.357 403 action                         action=type channel=virtual {'x': 100, 'y': 100, 'monitor': 1, 'channel': 'virtual'} trace=tr-moat-rea...
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 6 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 6 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
+== moray-ghost audit | E:\moray-ghost\data\ghost_audit.jsonl | 拦截 6 | 成功 0 | 告警 0 | 跟随中 Ctrl+C 退出 ==[K
