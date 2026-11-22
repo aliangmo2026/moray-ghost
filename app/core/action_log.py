@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import audit_sink
+from . import audit_sink, tracing
 from .config import SCREENSHOT_DIR
 
 _buf: "deque[Dict[str, Any]]" = deque(maxlen=200)
@@ -38,6 +38,7 @@ def record(channel: str, action: str, detail: Optional[Dict[str, Any]],
         "ok": bool(ok),
         "status": int(status),
         "thumb": thumb_name,
+        "trace_id": tracing.current_trace_id(),
     }
     with _lock:
         _buf.appendleft(entry)

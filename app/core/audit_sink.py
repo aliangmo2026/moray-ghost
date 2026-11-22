@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict
 
-from . import authz, config
+from . import authz, config, tracing
 
 LOG = logging.getLogger("moray-ghost.audit")
 
@@ -51,6 +51,10 @@ def write(event: str, **fields: Any) -> None:
         entry["identity"] = {k: identity.get(k) for k in
                              ("source", "client", "agent_id",
                               "token_kind", "token_fp")}
+    # v0.19：当前追踪链自动注入——重试/降级/跳过/等待决策可按 trace_id 串联。
+    trace_id = tracing.current_trace_id()
+    if trace_id:
+        entry["trace_id"] = trace_id
     for key, value in fields.items():
         if key in entry:
             continue  # 骨架字段（ts/event/identity/...）不可被调用方覆盖

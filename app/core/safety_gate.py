@@ -41,7 +41,7 @@ import psutil
 import win32gui
 import win32process
 
-from . import config
+from . import config, privacy, window_locator
 
 # ---- 1) 窗口黑名单 -------------------------------------------------------
 
@@ -100,9 +100,22 @@ def window_info(hwnd: int) -> Optional[Dict[str, Any]]:
 
 
 def redline_window(info: Optional[Dict[str, Any]]) -> Optional[str]:
-    """窗口黑名单判定：命中返回拒绝理由（str），放行返回 None。"""
+    """窗口黑名单判定：命中返回拒绝理由（str），放行返回 None。
+
+    v0.19 隐私账号红线排在最前：标题含用户钦定账号名（默认莫光良/肖悦）
+    的窗口 = 真实个人账号窗口，物理与虚拟输入一律拒绝，绝不前台激活。
+    其后是同版本的物理级黑名单（window_locator.GHOST_PROTECTED_TITLES：
+    微信/支付宝/银行/密码等）——controller/browser_driver 有专属 403
+    PROTECTED_WINDOW 门禁，这里兜底覆盖 System1 反射脑等其余调用方。
+    """
     if not info:
         return None
+    private = privacy.private_window_reason(info)
+    if private:
+        return private
+    protected = window_locator.protected_window_reason(info)
+    if protected:
+        return protected
     proc = str(info.get("process") or "").strip().lower()
     if proc in HIGH_RISK_PROCESSES:
         return ("window process " + repr(info.get("process"))

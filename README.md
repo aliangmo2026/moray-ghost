@@ -50,6 +50,59 @@ Moray-Ghost is a **local-first Windows GUI agent engine**: mss capture + local O
 
 ---
 
+## 🛡️ 安全三层防护 / The Safety Moat（v0.19 护城河）
+
+> 比赛最大的亮点不是"能做多少事"，而是"**绝不碰哪件事**"。
+> 真实个人账号窗口（姓名/微信/支付宝/银行/密码）的误触，在这里被三层物理级防线
+> 拦在零输入之前——每一次拦截都有红色审计留痕，演示时肉眼可见。
+
+### 第 1 层 · 物理级黑名单过滤器（`403 PROTECTED_WINDOW`）
+
+`app/core/window_locator.py` **硬编码**（无环境变量、无放行通道）：
+
+```python
+GHOST_PROTECTED_TITLES = ("莫光良", "肖悦", "微信", "支付宝", "银行", "密码")
+```
+
+- **无论 API 传什么 hwnd**：物理 / 虚拟（PostMessage）/ CDP 三条输入通道在锁前
+  与锁内各复核一次真实窗口标题，命中任一关键词 → **立即 `403 PROTECTED_WINDOW`**，
+  零点击、零输入、零前台激活；
+- 同窗口标题在动作间隙被换掉也不放过：锁内 `moveTo` 之前再查一次（TOCTOU 无缝隙）；
+- System1 反射脑（自动关弹窗）同样走该黑名单兜底——命中即整体放弃，绝不再碰任何窗；
+- `/window/list` 对受保护窗口标注 `"protected": true`（只读展示，绝不隐藏输入目标）；
+- 每次拦截写审计事件 `protected_window_block`（含窗口标题/进程/trace_id）。
+  与 v0.19 隐私红线（账号名 → `403 PRIVATE_WINDOW_FORBIDDEN`）构成双保险。
+
+### 第 2 层 · 只读模式开关（`403 READ_ONLY_MODE`）
+
+`.env` 一行切换「只许看、不许碰」：
+
+```ini
+GHOST_READ_ONLY_MODE=true
+```
+
+- 开启后 **click / type / drag / hotkey / scroll / move 一切输入动作**在
+  `controller.run_action` 咽喉直接 `403 READ_ONLY_MODE`（零输入）；
+  CDP 浏览器写操作同样拦截；
+- **screenshot / analyze_screen / OCR / 窗口枚举照常工作**——录制或演示
+  "看屏幕"环节时，绝对保证不会碰到真实账号；
+- 每次拦截写审计事件 `read_only_block`；进程环境变量优先于 .env，
+  需要输入的脚本可显式 `GHOST_READ_ONLY_MODE=false` 解除。
+
+### 第 3 层 · 可视化安全审计（`scripts/audit_viewer.py`）
+
+```bash
+.venv\Scripts\python.exe scripts\audit_viewer.py
+```
+
+- 实时滚动 `data/ghost_audit.jsonl`：**红色 = 403/409 拦截**、**绿色 = 200 成功**、
+  黄色 = 降级/节流/重试告警，暗灰 = 信息；
+- 顶部实时累计「拦截 / 成功 / 告警」记分牌——演示时这就是安全护城河的即时战报；
+- 零第三方依赖（纯标准库 + ANSI 颜色），`--errors-only` 只看拦截、
+  `--lines 50` 回放历史、`--no-follow` 快照模式。
+
+---
+
 ## 🎬 Demo Reel / 实战实拍
 
 | Native GUI RAG + Ghost Guard | Browser Form + Ghost Guard | CAD Command Stream |
@@ -550,6 +603,13 @@ HTTP 层   FastAPI @ 127.0.0.1:8030，全部接口挂 /api/ghost/ 前缀
 
 ## 安全模型
 
+- **安全三层防护（v0.19 护城河）**：① `window_locator.GHOST_PROTECTED_TITLES`
+  物理级黑名单（莫光良/肖悦/微信/支付宝/银行/密码）——无论 API 传什么 hwnd，
+  物理/虚拟/CDP 三通道锁前+锁内双重复核，命中即 `403 PROTECTED_WINDOW`
+  （零输入）并写 `protected_window_block` 审计；② `GHOST_READ_ONLY_MODE=true`
+  只读模式——一切输入动作 `403 READ_ONLY_MODE`，screenshot/analyze 照常；
+  ③ `scripts/audit_viewer.py` 实时可视化审计——红=拦截 / 绿=成功 / 黄=告警，
+  演示可观测。详见上文「安全三层防护」。
 - **token 鉴权**：所有执行动作接口（`/execute_action`、`/macro/*`）强校验请求头
   `X-Ghost-Token`，缺失或不匹配一律 401，动作不执行。`/health`、`/screenshot`
   为探活放行。
@@ -917,6 +977,8 @@ app/core/dpi_awareness.py   v0.14 进程 DPI 感知收口（Per-Monitor V2 / HRE
 app/core/backend.py         InputBackend 抽象 + PyAutoGUIBackend（v0.14 绝对+相对双段落点：归一化量化修正 + 越界拒绝）
 app/core/controller.py      v0.17 统一安全管道（细粒度窗口锁 / virtual+physical 通道 / Fail-Safe / 审计 / Ghost Guard）
 app/core/safety_gate.py     安全红线（窗口/键盘/能力令牌）+ v0.12 dynamic_guard 动态高危词 + 审批令牌
+app/core/window_locator.py  win32 窗口枚举/定位 + v0.19 物理级黑名单 GHOST_PROTECTED_TITLES（403 PROTECTED_WINDOW）
+app/core/privacy.py         v0.19 隐私账号红线纯判定（标题/URL 子串 + percent 解码，三通道共用）
 app/core/auth.py            token 校验（静态 + HMAC Intent Token 可开关）
 app/core/single_instance.py v0.7.1 单实例命名互斥体 + 端口预检（防多开）
 app/core/authz.py           v0.7.1 调用来源/身份上下文 + 生产输入源过滤（SOURCE_DENIED）

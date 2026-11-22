@@ -23,7 +23,11 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from .config import BROWSER_CDP_URL
-from . import config, safety_gate, screen_mss
+from . import config, privacy, safety_gate, screen_mss, window_locator
+from . import audit_sink
+
+# v0.19 隐私账号红线：这些 CDP 操作不产生页面副作用，允许对隐私 tab 只读。
+_READONLY_OPS = frozenset({"tabs", "screenshot"})
 
 LOG = logging.getLogger("moray-ghost.browser_driver")
 
@@ -272,6 +276,43 @@ class _Driver:
         page = self.pick_page(body.get("tab"))
         out: Dict[str, Any] = {"ok": True, "op": op,
                                "tab_url": page.url, "tab_title": page.title()}
+        # v0.19 只读模式（CDP 通道）：tabs / screenshot 之外的一切写操作
+        # 一律 403，零页面副作用。
+        if op not in _READONLY_OPS and config.READ_ONLY_MODE:
+            raise BrowserError(
+                403, "READ_ONLY_MODE",
+                "service is in read-only mode (GHOST_READ_ONLY_MODE=true): "
+                "browser write op " + repr(op) + " is blocked; only tabs / "
+                "screenshot remain available", op=op)
+        # v0.19 隐私账号红线（CDP 通道）：写操作前复核 tab 标题与 URL（含
+        # percent 解码）。账号名命中即 403，零页面副作用；只读 ops
+        # （tabs / screenshot）不拦——用户明确允许后台读取。
+        if op not in _READONLY_OPS:
+            reason = (privacy.private_reason(page.title(), "browser tab title")
+                      or privacy.private_url_reason(page.url))
+            if reason:
+                LOG.warning("private_window_block channel=cdp op=%s url=%r",
+                            op, page.url)
+                raise BrowserError(
+                    403, "PRIVATE_WINDOW_FORBIDDEN", reason,
+                    tab_url=page.url, tab_title=page.title())
+            # v0.19 物理级黑名单（CDP 通道）：tab 标题命中微信/支付宝/银行/
+            # 密码等 GHOST_PROTECTED_TITLES → 403 PROTECTED_WINDOW（零副作用）
+            protected = window_locator.protected_title_reason(
+                page.title(), "browser tab title")
+            if protected:
+                try:
+                    audit_sink.write("protected_window_block", channel="cdp",
+                                     op=op, detail=protected,
+                                     tab_url=page.url,
+                                     tab_title=page.title())
+                except Exception:  # noqa: BLE001  审计失败不阻断拒绝本身
+                    pass
+                LOG.warning("protected_window_block channel=cdp op=%s url=%r",
+                            op, page.url)
+                raise BrowserError(
+                    403, "PROTECTED_WINDOW", protected,
+                    tab_url=page.url, tab_title=page.title())
         if op == "screenshot":
             # v0.12：页面级截图（录屏/演示用；不产生任何输入）
             return {**out, "image_b64": self.shot_b64(page)}

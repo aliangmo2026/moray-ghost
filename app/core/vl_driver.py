@@ -303,6 +303,34 @@ def _get_ocr():
     return _ocr_engine
 
 
+def ocr_image(img, offset: Tuple[int, int] = (0, 0)) -> List[Dict[str, Any]]:
+    """对任意 PIL 图像跑本地 OCR（只读、零输入）；bbox 加 offset 转屏幕坐标。
+
+    供只读采集脚本复用（PrintWindow 截图 → OCR）：不读屏幕、不碰窗口状态。
+    """
+    engine = _get_ocr()
+    try:
+        result, _elapse = engine(img)
+    except Exception as exc:  # noqa: BLE001
+        raise VLError("ocr inference failed: " + type(exc).__name__
+                      + ": " + str(exc)) from exc
+    ox, oy = int(offset[0]), int(offset[1])
+    out: List[Dict[str, Any]] = []
+    for item in result or []:
+        # rapidocr 单条 = [box(4 点), text, score]
+        box, text, score = item[0], str(item[1]), float(item[2])
+        xs = [int(p[0]) for p in box]
+        ys = [int(p[1]) for p in box]
+        x = min(xs) + ox
+        y = min(ys) + oy
+        w = max(1, max(xs) - min(xs))
+        h = max(1, max(ys) - min(ys))
+        if not text.strip():
+            continue
+        out.append(_norm(text.strip(), "text", [x, y, w, h], score))
+    return out
+
+
 def _analyze_ocr(monitor: int, hwnd: Optional[int]) -> List[Dict[str, Any]]:
     from . import screen_mss
     img, origin = screen_mss.grab(monitor)   # 全尺度物理像素（单 capture 线程）
@@ -320,26 +348,8 @@ def _analyze_ocr(monitor: int, hwnd: Optional[int]) -> List[Dict[str, Any]]:
                                    + repr(rect))
         crop_origin = [left, top]
         target = img.crop((left, top, right, bottom))
-    engine = _get_ocr()
-    try:
-        result, _elapse = engine(target)
-    except Exception as exc:  # noqa: BLE001
-        raise VLError("ocr inference failed: " + type(exc).__name__
-                      + ": " + str(exc)) from exc
-    out: List[Dict[str, Any]] = []
-    for item in result or []:
-        # rapidocr 单条 = [box(4 点), text, score]
-        box, text, score = item[0], str(item[1]), float(item[2])
-        xs = [int(p[0]) for p in box]
-        ys = [int(p[1]) for p in box]
-        x = min(xs) + crop_origin[0] + offset[0]
-        y = min(ys) + crop_origin[1] + offset[1]
-        w = max(1, max(xs) - min(xs))
-        h = max(1, max(ys) - min(ys))
-        if not text.strip():
-            continue
-        out.append(_norm(text.strip(), "text", [x, y, w, h], score))
-    return out
+    return ocr_image(target, (offset[0] + crop_origin[0],
+                              offset[1] + crop_origin[1]))
 
 
 # ---- backend: llama（真实本地 VL 模型，llama-cpp-python） ------------------

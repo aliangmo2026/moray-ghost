@@ -38,7 +38,8 @@ import win32gui
 
 from . import backend, geometry, safety_gate, screen_mss, virtual_input
 from . import action_locks, action_log, audit_sink, authz, breaker, janitor
-from . import config, vl_driver
+from . import config, pacing, privacy, state_wait, tracing, vl_driver
+from . import window_locator
 from .backend import FailSafeException
 
 LOG = logging.getLogger("moray-ghost.controller")
@@ -98,6 +99,39 @@ class HighRiskInputError(ActionError):
     error = "HIGH_RISK_INPUT"
 
 
+class PrivateWindowForbiddenError(ActionError):
+    """v0.19 用户红线：真实个人账号窗口（标题含莫光良/肖悦）。
+
+    比普通黑名单更严格：不仅拒绝输入，调用方也绝不允许做前台激活。
+    物理与虚拟通道共用同一门禁；命中时动作完全未执行（零输入）。
+    """
+    status = 403
+    error = "PRIVATE_WINDOW_FORBIDDEN"
+
+
+class ProtectedWindowError(ActionError):
+    """v0.19 物理级黑名单：标题命中 window_locator.GHOST_PROTECTED_TITLES
+    （莫光良/肖悦/微信/支付宝/银行/密码）。
+
+    无论 API 传什么 hwnd，输入前一律拒绝（零输入），并写 protected_window_block
+    审计。比 HIGH_RISK_WINDOW 更高一级：这是主仓钦定的比赛安全护城河，
+    绝不允许任何点击/输入/前台激活触达真实账号与支付界面。
+    """
+    status = 403
+    error = "PROTECTED_WINDOW"
+
+
+class ReadOnlyModeError(ActionError):
+    """v0.19 只读模式（GHOST_READ_ONLY_MODE=true）：所有桌面输入动作一律拒绝。
+
+    click / type / drag / hotkey / scroll / move 等一切 VALID_ACTIONS 全部
+    403 READ_ONLY_MODE 拦截（零输入）；screenshot / analyze_screen / OCR /
+    窗口枚举等只读能力照常工作。用于「看屏幕」类演示环节的绝对保护。
+    """
+    status = 403
+    error = "READ_ONLY_MODE"
+
+
 class CapabilityDeniedError(ActionError):
     """v0.7 最小权限：未携带能力令牌，或目标进程不在 allowed_windows。"""
     status = 403
@@ -147,6 +181,12 @@ class ActionTimeoutError(ActionError):
     """v0.7.2：动作硬超时（锁等待或执行超预算）——已强制释放按键鼠标并冻结。"""
     status = 408
     error = "ACTION_TIMEOUT"
+
+
+class StateWaitTimeoutError(ActionError):
+    """v0.19：wait_before 未在超时内达到就绪状态——动作完全未执行（零输入）。"""
+    status = 408
+    error = "WAIT_TIMEOUT"
 
 
 class InternalActionError(ActionError):
@@ -205,6 +245,48 @@ def _parse_hotkey(combo: str) -> List[str]:
     return out
 
 
+def _raise_private_window(reason: str, info: Optional[Dict[str, Any]],
+                          action: str = "", channel: str = "",
+                          label: str = "") -> None:
+    """v0.19 隐私账号红线：审计 + 拒绝（零输入、绝不前台激活）。"""
+    try:
+        audit_sink.write("private_window_block", action=action,
+                         channel=channel, detail=label + reason,
+                         hwnd=(info or {}).get("hwnd"),
+                         process=(info or {}).get("process"),
+                         title=(info or {}).get("title"))
+    except Exception:  # noqa: BLE001  审计失败不阻断拒绝本身
+        pass
+    LOG.error("PRIVATE_WINDOW_FORBIDDEN %s%s process=%s title=%r",
+              label, reason, (info or {}).get("process"),
+              (info or {}).get("title"))
+    raise PrivateWindowForbiddenError(
+        label + reason, hwnd=(info or {}).get("hwnd"),
+        process=(info or {}).get("process"),
+        title=(info or {}).get("title"))
+
+
+def _raise_protected_window(reason: str, info: Optional[Dict[str, Any]],
+                            action: str = "", channel: str = "",
+                            label: str = "") -> None:
+    """v0.19 物理级黑名单：审计 + 拒绝（零输入、绝不前台激活）。"""
+    try:
+        audit_sink.write("protected_window_block", action=action,
+                         channel=channel, detail=label + reason,
+                         hwnd=(info or {}).get("hwnd"),
+                         process=(info or {}).get("process"),
+                         title=(info or {}).get("title"))
+    except Exception:  # noqa: BLE001  审计失败不阻断拒绝本身
+        pass
+    LOG.error("PROTECTED_WINDOW %s%s process=%s title=%r",
+              label, reason, (info or {}).get("process"),
+              (info or {}).get("title"))
+    raise ProtectedWindowError(
+        label + reason, hwnd=(info or {}).get("hwnd"),
+        process=(info or {}).get("process"),
+        title=(info or {}).get("title"))
+
+
 def _raise_fatal_uac(reason: str, info: Optional[Dict[str, Any]],
                      label: str = "") -> None:
     """UAC 提权弹窗 = FATAL：物理切断（先释放按键鼠标）+ 审计留痕 + 拒绝。
@@ -233,7 +315,20 @@ def run_action(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     成功 / ActionError（含进锁前校验拒绝）/ 未预期异常三路径都入账——
     宏重放、任务步骤、直接 /execute_action 全部经过这里，无一遗漏。
+
+    v0.19：入口确定 trace_id（payload.trace_id 优先，否则生成）并绑定上下文，
+    本次动作产生的所有审计行（动作、等待、节流、重试、降级、跳过）自动带
+    同一 trace_id，可按链追溯。
     """
+    trace_id = tracing.ensure_trace_id(payload.get("trace_id"))
+    with tracing.use(trace_id):
+        result = _run_action_traced(payload)
+    if isinstance(result, dict):
+        result.setdefault("trace_id", trace_id)
+    return result
+
+
+def _run_action_traced(payload: Dict[str, Any]) -> Dict[str, Any]:
     action = str(payload.get("action", "")).strip().lower()
     channel = str(payload.get("channel") or "physical").strip().lower()
     audit_channel = "native" if channel not in ("virtual",) else "virtual"
@@ -274,6 +369,23 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
     if action not in VALID_ACTIONS:
         raise SafetyError(f"unsupported action: {action!r} (valid: {VALID_ACTIONS_TXT})")
 
+    # v0.19 只读模式（GHOST_READ_ONLY_MODE=true）：一切桌面输入动作在此
+    # 一刀拦截（零输入、零副作用，先于坐标/门禁/节流全部环节）。
+    # screenshot / analyze_screen / OCR / 窗口枚举不走本函数，照常可用。
+    if config.READ_ONLY_MODE:
+        try:
+            audit_sink.write("read_only_block", action=action,
+                             channel=str(payload.get("channel") or "physical"))
+        except Exception:  # noqa: BLE001  审计失败不阻断拒绝本身
+            pass
+        LOG.warning("READ_ONLY_MODE block action=%s channel=%s", action,
+                    payload.get("channel"))
+        raise ReadOnlyModeError(
+            "service is in read-only mode (GHOST_READ_ONLY_MODE=true): all "
+            "desktop input actions are blocked; screenshot / analyze_screen "
+            "remain available (set GHOST_READ_ONLY_MODE=false to re-enable "
+            "input)", action=action, read_only=True)
+
     # v0.17 通道选择：physical（默认，真实鼠标/键盘）| virtual（PostMessage）
     channel = str(payload.get("channel") or "physical").strip().lower()
     if channel not in VALID_CHANNELS:
@@ -306,6 +418,17 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
     approval_token = str(payload.get("approval_token") or "").strip() or None
     source_width = payload.get("source_width")
     source_height = payload.get("source_height")
+
+    # v0.19 状态驱动等待：结构校验先于一切输入（wait_before 超时 → 零输入拒绝）。
+    wait_before_raw = payload.get("wait_before")
+    wait_after_raw = payload.get("wait_after")
+    try:
+        if wait_before_raw is not None:
+            state_wait.parse_spec(wait_before_raw, "wait_before")
+        if wait_after_raw is not None:
+            state_wait.parse_spec(wait_after_raw, "wait_after")
+    except state_wait.WaitSpecError as exc:
+        raise SafetyError(str(exc)) from exc
 
     if fmt not in ("jpeg", "png"):
         raise SafetyError(f"fmt must be jpeg or png, got {fmt!r}")
@@ -591,6 +714,17 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
             uac_reason = safety_gate.uac_fatal_reason(info)
             if uac_reason:
                 _raise_fatal_uac(uac_reason, info)
+            # v0.19 隐私账号红线：真实个人账号窗口零输入、零前台激活
+            private_reason = privacy.private_window_reason(info)
+            if private_reason:
+                _raise_private_window(private_reason, info, action=action,
+                                      channel=channel)
+            # v0.19 物理级黑名单：微信/支付宝/银行/密码等受保护窗口，
+            # 无论 API 传什么 hwnd，输入前一律 403（零输入）
+            protected_reason = window_locator.protected_window_reason(info)
+            if protected_reason:
+                _raise_protected_window(protected_reason, info, action=action,
+                                        channel=channel)
             reason = safety_gate.redline_window(info)
             if reason:
                 raise HighRiskWindowError(
@@ -620,6 +754,39 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
     LOG.info("input_audit channel=%s action=%s resolved=%s monitor=%s%s",
              audit_channel, action, resolved_physical, monitor, audit_extra)
 
+    # ---- v0.19 前置状态等待 + 动作节流（都在锁外，不计入硬超时预算） ------
+    if wait_before_raw is not None:
+        try:
+            wb = state_wait.wait_state(
+                wait_before_raw,
+                default_hwnd=int(want_hwnd) if want_hwnd else None,
+                default_monitor=monitor, phase="wait_before")
+        except state_wait.WaitSpecError as exc:
+            raise SafetyError("wait_before: " + str(exc)) from exc
+        if not wb.get("ok"):
+            required = bool(wb.get("required", True))
+            try:
+                audit_sink.write(
+                    "action_skipped" if required else "wait_before_unmet",
+                    action=action, channel=channel,
+                    reason="wait_before_" + str(wb.get("reason")), wait=wb)
+            except Exception:  # noqa: BLE001  审计失败不阻断决策
+                pass
+            if required:
+                raise StateWaitTimeoutError(
+                    "wait_before did not reach ready state ("
+                    + str(wb.get("reason")) + "); action NOT executed",
+                    phase="wait_before", wait=wb, channel=channel)
+    slot = pacing.wait_action_slot()
+    if slot["waited_ms"] >= 1:
+        try:
+            audit_sink.write("action_throttle", action=action, channel=channel,
+                             waited_ms=slot["waited_ms"],
+                             interval_s=slot["interval_s"],
+                             clamped=slot["clamped"])
+        except Exception:  # noqa: BLE001
+            pass
+
     # ---- v0.7.2 硬超时执行 + 频率熔断 -------------------------------------
     # 两段预算：取锁等待 budget_lock；执行 budget_exec = 硬超时 + 声明时长补偿
     # （拖拽 duration_ms / settle 是契约内合法时长，不计入超时预算）+ 固定余量
@@ -635,8 +802,9 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     abort = threading.Event()
     box: Dict[str, Any] = {}
+    trace_id = tracing.current_trace_id()
 
-    def _exec() -> None:
+    def _exec_inner() -> None:
         # v0.17：先取目标窗口的细粒度锁。不同 hwnd 的 virtual 动作从此可以
         # 真正并行；同一窗口仍然串行。无法解析目标窗口 → 全局锁兜底。
         lock_target = _resolve_lock_target(action, want_hwnd, xi, yi)
@@ -709,6 +877,12 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
                 ACTION_LOCK.release()
             lease.release()
 
+    def _exec() -> None:
+        # v0.19：新线程不继承 contextvars，显式绑定同一 trace_id，
+        # 锁内/执行中的审计行（降级/超时/熔断）与入口动作同链。
+        with tracing.use(trace_id):
+            _exec_inner()
+
     worker = threading.Thread(target=_exec, name="ghost-action-exec",
                               daemon=True)
     worker.start()
@@ -740,7 +914,34 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
             frozen_reason="rate_circuit_break", **box["trip"])
     if "e" in box:
         raise box["e"]
-    return box["r"]
+    result = box["r"]
+
+    # ---- v0.19 后置状态等待（锁外，观测语义，绝不重复执行动作） -----------
+    # wait_after 超时只把 ok=False 附在结果里并写审计；动作本身已经发生，
+    # 这里绝不重试、绝不改写成失败——避免调用方误判后重复点击（幂等红线）。
+    if wait_after_raw is not None:
+        try:
+            wa = state_wait.wait_state(
+                wait_after_raw,
+                default_hwnd=int(want_hwnd) if want_hwnd else None,
+                default_monitor=monitor, phase="wait_after")
+        except state_wait.WaitSpecError as exc:
+            wa = {"ok": False, "reason": "spec_error", "detail": str(exc),
+                  "phase": "wait_after"}
+        except Exception as exc:  # noqa: BLE001  观测失败不影响已完成的动作
+            wa = {"ok": False, "reason": "error",
+                  "detail": type(exc).__name__ + ": " + str(exc)[:200],
+                  "phase": "wait_after"}
+        result["wait_after"] = wa
+        if not wa.get("ok"):
+            try:
+                audit_sink.write(
+                    "wait_after_unmet", action=action, channel=channel,
+                    reason=str(wa.get("reason")), wait=wa,
+                    after_screenshot_path=result.get("after_screenshot_path"))
+            except Exception:  # noqa: BLE001
+                pass
+    return result
 
 
 def _root_hwnd(hwnd: Any) -> Optional[int]:
@@ -805,6 +1006,17 @@ def _gate_target_window(action: str, caps: Optional[Dict[str, Any]],
     uac_reason = safety_gate.uac_fatal_reason(info)
     if uac_reason:
         _raise_fatal_uac(uac_reason, info, label=label)
+    # v0.19 隐私账号红线：锁内实时复核（窗口标题可能刚被切到个人账号）
+    private_reason = privacy.private_window_reason(info)
+    if private_reason:
+        _raise_private_window(private_reason, info, action=action,
+                              channel="", label=label)
+    # v0.19 物理级黑名单：锁内实时复核（同一窗口标题可能刚被换成
+    # 微信/支付宝/银行/密码）——moveTo 之前零输入拒绝
+    protected_reason = window_locator.protected_window_reason(info)
+    if protected_reason:
+        _raise_protected_window(protected_reason, info, action=action,
+                                channel="", label=label)
     reason = safety_gate.redline_window(info)
     if reason:
         after_img, _ = screen_mss.grab(monitor)

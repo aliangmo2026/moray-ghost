@@ -24,10 +24,49 @@ ENV_PATH = BASE_DIR / ".env"
 load_dotenv(ENV_PATH)
 
 SERVICE = "moray-ghost"
-VERSION = "0.17.0"
+VERSION = "0.19.0"
 
 HOST = os.getenv("GHOST_HOST", "127.0.0.1")
 PORT = int(os.getenv("GHOST_PORT", "8030"))
+
+# ---- v0.19 隐私账号红线（用户钦定，2026-11-20） ---------------------------
+# 标题包含这些子串的窗口 = 真实个人账号窗口：任何物理/虚拟/CDP 输入一律
+# 拒绝，且绝不做前台激活。默认项**硬编码**，环境变量 GHOST_PRIVATE_WINDOW_TITLES
+# 只能追加（逗号分隔），不能移除默认项。
+PRIVATE_WINDOW_TITLE_TOKENS_HARDCODED = ("莫光良", "肖悦")
+_PRIVATE_EXTRA = tuple(
+    tok.strip() for tok in os.getenv(
+        "GHOST_PRIVATE_WINDOW_TITLES", "").split(",") if tok.strip())
+PRIVATE_WINDOW_TITLE_TOKENS = tuple(dict.fromkeys(
+    PRIVATE_WINDOW_TITLE_TOKENS_HARDCODED + _PRIVATE_EXTRA))
+
+# ---- v0.19 只读模式开关（比赛安全护城河，2026-11-22 主仓钦定） --------------
+# true 时一切桌面输入动作（click/type/drag/hotkey/scroll/move/…）在
+# controller.run_action 咽喉一律 403 READ_ONLY_MODE 拦截（零输入），CDP 写
+# 操作同样拦截；screenshot / analyze_screen / OCR / 窗口枚举等只读能力照常。
+# 用于录制或演示「看屏幕」环节时绝对保证不触碰真实账号。进程环境变量优先于
+# .env（python-dotenv 默认不覆盖已有 env），测试/演示脚本可显式钉住 false。
+READ_ONLY_MODE = os.getenv("GHOST_READ_ONLY_MODE", "false").strip().lower() \
+    in ("1", "true", "yes", "on")
+
+# ---- v0.19 状态驱动等待（替代随机 sleep） ---------------------------------
+# 动作 payload 的 wait_before / wait_after 可逐项覆盖；全部用单调时钟。
+WAIT_TIMEOUT = float(os.getenv("GHOST_WAIT_TIMEOUT", "5.0"))
+WAIT_INTERVAL = float(os.getenv("GHOST_WAIT_INTERVAL", "0.12"))
+WAIT_MAX_INTERVAL = float(os.getenv("GHOST_WAIT_MAX_INTERVAL", "0.6"))
+WAIT_BACKOFF = float(os.getenv("GHOST_WAIT_BACKOFF", "1.35"))
+WAIT_STABLE_FRAMES = int(os.getenv("GHOST_WAIT_STABLE_FRAMES", "2"))
+WAIT_PIXEL_TOL = int(os.getenv("GHOST_WAIT_PIXEL_TOL", "12"))
+WAIT_MIN_CHANGED_PX = int(os.getenv("GHOST_WAIT_MIN_CHANGED_PX", "12"))
+WAIT_THUMB_MAX_SIDE = int(os.getenv("GHOST_WAIT_THUMB_MAX_SIDE", "192"))
+
+# ---- v0.19 动作节流（保护目标应用 / 稳定回放节奏） ------------------------
+# 任意两次真实动作（physical / virtual）之间的全局最小间隔（秒，0=关闭）。
+# 在锁外排队，不占用窗口锁，不计入动作硬超时预算。
+ACTION_INTERVAL = max(0.0, float(os.getenv("GHOST_ACTION_INTERVAL", "0")))
+# 单次节流最长等待上限（秒）：防止畸形配置把请求线程挂死。
+ACTION_INTERVAL_MAX_WAIT = max(
+    0.0, float(os.getenv("GHOST_ACTION_INTERVAL_MAX_WAIT", "30")))
 
 # 运行环境标识（v0.7.1）：dev（默认，宽松，本地联调/旧测试行为不变）/
 # production（生产：动作必须来自带 Token 的合法 HTTP 调用链，否则 403 SOURCE_DENIED）。

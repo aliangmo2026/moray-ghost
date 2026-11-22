@@ -31,7 +31,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from . import audit_sink, config, environment, janitor, safety_gate, task_queue
-from . import vl_driver, window_locator
+from . import pacing, state_wait, tracing, vl_driver, window_locator
 from .controller import ActionError, run_action
 from .macro_runner import ReplayError, replay as macro_replay
 
@@ -111,6 +111,41 @@ def _validate_post_assert(spec: Any, label: str) -> Dict[str, Any]:
     return out
 
 
+def _validate_retry(spec: Any, label: str) -> Dict[str, Any]:
+    """规范化步骤级失败重试（v0.19）；非法抛 TaskError(400)。
+
+    语义红线：只有显式声明 ``idempotent: true`` 的步骤才允许自动重试——
+    点击/输入一旦发生副作用，盲目重试就是重复操作。非幂等步骤即使配了
+    retry 也会被跳过并写 ``step_retry_skipped`` 审计（诚实报告未重试原因）。
+    """
+    if not isinstance(spec, dict):
+        raise TaskError(400, "BAD_REQUEST", label + ": retry must be an object")
+    unknown = set(spec) - {"max_attempts", "base_ms", "factor", "max_ms", "jitter"}
+    if unknown:
+        raise TaskError(400, "BAD_REQUEST",
+                        label + ": unknown retry keys " + repr(sorted(unknown)))
+
+    def _num(key: str, default: float, low: float, high: float) -> float:
+        try:
+            value = float(spec.get(key, default))
+        except (TypeError, ValueError):
+            raise TaskError(400, "BAD_REQUEST",
+                            label + ": retry." + key + " must be a number") from None
+        if not low <= value <= high:
+            raise TaskError(400, "BAD_REQUEST",
+                            label + ": retry." + key + " out of range ["
+                            + str(low) + ", " + str(high) + "]")
+        return value
+
+    return {
+        "max_attempts": int(_num("max_attempts", 2, 1, 5)),
+        "base_ms": int(_num("base_ms", 300, 0, 10000)),
+        "factor": _num("factor", 2.0, 1.0, 5.0),
+        "max_ms": int(_num("max_ms", 5000, 0, 60000)),
+        "jitter": _num("jitter", 0.0, 0.0, 1.0),
+    }
+
+
 def validate_steps(steps: Any) -> List[Dict[str, Any]]:
     """POST /task 的步骤规范化与校验；非法抛 TaskError(400)。"""
     if not isinstance(steps, list) or not steps:
@@ -147,16 +182,46 @@ def validate_steps(steps: Any) -> List[Dict[str, Any]]:
                                 + ": action step requires payload.action")
             step["payload"] = payload
         elif kind == "wait":
-            ms = s.get("ms", 0)
-            if not isinstance(ms, int) or ms < 0 or ms > 60000:
-                raise TaskError(400, "BAD_REQUEST",
-                                "step " + str(i + 1) + ": wait.ms must be int 0..60000")
-            step["ms"] = ms
+            # v0.19：state 形式的状态等待（像素稳定/变化/窗口就绪）优先；
+            # 无 state 时保留原 ms 固定等待（向后兼容）。
+            if s.get("state") is not None:
+                try:
+                    state_wait.parse_spec(s.get("state"),
+                                          "step " + str(i + 1) + ".state")
+                except state_wait.WaitSpecError as exc:
+                    raise TaskError(400, "BAD_REQUEST", str(exc)) from exc
+                step["state"] = s.get("state")
+                hwnd = s.get("hwnd")
+                if hwnd is not None:
+                    if not isinstance(hwnd, int) or hwnd <= 0:
+                        raise TaskError(400, "BAD_REQUEST",
+                                        "step " + str(i + 1)
+                                        + ": wait.state hwnd must be positive int")
+                    step["hwnd"] = hwnd
+                ms = s.get("ms", 0)
+                if not isinstance(ms, int) or ms < 0 or ms > 60000:
+                    raise TaskError(400, "BAD_REQUEST",
+                                    "step " + str(i + 1)
+                                    + ": wait.ms must be int 0..60000")
+                step["ms"] = ms
+            else:
+                ms = s.get("ms", 0)
+                if not isinstance(ms, int) or ms < 0 or ms > 60000:
+                    raise TaskError(400, "BAD_REQUEST",
+                                    "step " + str(i + 1)
+                                    + ": wait.ms must be int 0..60000")
+                step["ms"] = ms
         elif kind == "require_vision":
             step["prompt"] = s.get("prompt")
         if s.get("post_assert") is not None:
             step["post_assert"] = _validate_post_assert(
                 s.get("post_assert"), "step " + str(i + 1))
+        # v0.19：失败重试（显式 opt-in；非幂等步骤永不自动重试）
+        if s.get("retry") is not None:
+            step["retry"] = _validate_retry(
+                s.get("retry"), "step " + str(i + 1))
+        if s.get("idempotent") is not None:
+            step["idempotent"] = bool(s.get("idempotent"))
         out.append(step)
     return out
 
@@ -184,6 +249,9 @@ class TaskRun:
         # v0.7.1 准入身份快照：start/resume 请求的审计上下文（谁、哪个 token
         # 启动了本任务）；派发线程回放它，任务步骤的审计可归因到准入请求。
         self.admission: Dict[str, Any] = {}
+        # v0.19：任务级 trace_id——跨线程执行时在 _execute 入口显式绑定，
+        # 任务内所有动作/等待/重试审计可按同一 trace_id 串联。
+        self.trace_id = tracing.current_trace_id() or tracing.new_trace_id()
         self.created_at = _now()
         self.started_at: Optional[str] = None
         self.finished_at: Optional[str] = None
@@ -199,6 +267,7 @@ class TaskRun:
                 "goal": self.goal,
                 "status": self.status,
                 "capabilities": dict(self.capabilities),
+                "trace_id": self.trace_id,
                 "queue_position": task_queue.position(self.task_id),
                 "steps_total": len(self.steps),
                 "current_step_id": current,
@@ -222,6 +291,7 @@ class TaskRun:
                 "queue_position": task_queue.position(self.task_id),
                 "steps_total": len(self.steps),
                 "current_step_id": current,
+                "trace_id": self.trace_id,
                 "created_at": self.created_at,
                 "started_at": self.started_at,
                 "finished_at": self.finished_at,
@@ -336,6 +406,12 @@ def cancel_task(task: TaskRun) -> str:
 
 
 def _execute(task: TaskRun) -> None:
+    """任务执行入口：绑定任务级 trace_id 后进入真实执行体。"""
+    with tracing.use(task.trace_id):
+        _execute_traced(task)
+
+
+def _execute_traced(task: TaskRun) -> None:
     """顺序跑步骤直至终态/degraded 挂起；由 task_queue 调度线程同步调用（v0.5 起不再独立开线程）。
 
     v0.7.1 清道夫收尾：任何非 done 终局（失败/degraded/取消/未预期崩溃）
@@ -381,9 +457,7 @@ def _execute_steps(task: TaskRun) -> None:
             base_info = safety_gate.window_info(base_hwnd) if base_hwnd else None
             baseline_title = (base_info or {}).get("title")
         try:
-            result = _run_step(task, step)
-            assert_out = _eval_post_assert(task, step,
-                                           baseline_title=baseline_title)  # v0.7 防幻觉
+            result, assert_out = _run_step_with_retry(task, step, baseline_title)
         except StepFailure as f:
             with task.lock:
                 macro_step = (f.data or {}).get("step_id")
@@ -417,6 +491,65 @@ def _execute_steps(task: TaskRun) -> None:
             task.current_index = idx + 1
 
 
+def _run_step_with_retry(task: TaskRun, step: Dict[str, Any],
+                         baseline_title: Optional[str]
+                         ) -> tuple:
+    """执行单步 + 后置断言；失败按显式 retry 配置指数退避重试（v0.19）。
+
+    非幂等步骤（未声明 idempotent=true）绝不自动重试：动作可能已经产生
+    副作用，重试 = 重复点击/重复输入。跳过重试也要落审计（决策可见）。
+    """
+    retry = step.get("retry")
+    total = int(retry["max_attempts"]) if retry else 1
+    for attempt in range(total):
+        try:
+            result = _run_step(task, step)
+            assert_out = _eval_post_assert(task, step, baseline_title=baseline_title)
+            if attempt > 0:
+                try:
+                    audit_sink.write(
+                        "step_retry_ok", task_id=task.task_id,
+                        step_id=step.get("step_id"), attempts=attempt + 1)
+                except Exception:  # noqa: BLE001
+                    pass
+            return result, assert_out
+        except StepFailure as f:
+            # 挂起/取消语义不是瞬态故障，绝不重试
+            if f.fail_class in ("CANCELED", "REQUIRE_VISION"):
+                raise
+            if attempt >= total - 1:
+                raise
+            if not step.get("idempotent"):
+                try:
+                    audit_sink.write(
+                        "step_retry_skipped", task_id=task.task_id,
+                        step_id=step.get("step_id"),
+                        fail_class=f.fail_class, detail=str(f.detail)[:300],
+                        reason="non_idempotent",
+                        configured_attempts=total)
+                except Exception:  # noqa: BLE001
+                    pass
+                raise
+            delay = pacing.backoff_delay(
+                attempt, base=retry["base_ms"] / 1000.0,
+                factor=retry["factor"],
+                max_delay=retry["max_ms"] / 1000.0,
+                jitter=retry["jitter"])
+            try:
+                audit_sink.write(
+                    "step_retry", task_id=task.task_id,
+                    step_id=step.get("step_id"), attempt=attempt + 1,
+                    max_attempts=total, delay_ms=int(round(delay * 1000)),
+                    fail_class=f.fail_class, detail=str(f.detail)[:300])
+            except Exception:  # noqa: BLE001
+                pass
+            if not pacing.sleep_cancelable(delay, task.cancel_event):
+                raise StepFailure("CANCELED",
+                                  "canceled during retry backoff",
+                                  canceled=True)
+    raise StepFailure("INTERNAL_ERROR", "retry loop exhausted")  # pragma: no cover
+
+
 def _run_step(task: TaskRun, step: Dict[str, Any]) -> Dict[str, Any]:
     kind = step["kind"]
     if kind == "macro":
@@ -442,6 +575,22 @@ def _run_step(task: TaskRun, step: Dict[str, Any]) -> Dict[str, Any]:
         return {"before_screenshot_path": out.get("before_screenshot_path"),
                 "after_screenshot_path": out.get("after_screenshot_path")}
     if kind == "wait":
+        # v0.19：状态驱动等待（像素稳定/变化/窗口就绪），替代猜时间。
+        state_spec = step.get("state")
+        if state_spec is not None:
+            try:
+                out = state_wait.wait_state(
+                    state_spec, default_hwnd=step.get("hwnd"),
+                    phase="task_step_wait", abort=task.cancel_event)
+            except state_wait.WaitSpecError as exc:
+                raise StepFailure("WAIT_INVALID", str(exc)) from exc
+            if not out.get("ok"):
+                raise StepFailure(
+                    "WAIT_TIMEOUT",
+                    "state wait did not become ready: "
+                    + str(out.get("reason")),
+                    wait=out)
+            return {"state": out}
         ms = int(step.get("ms") or 0)
         end = time.time() + ms / 1000.0
         while time.time() < end:

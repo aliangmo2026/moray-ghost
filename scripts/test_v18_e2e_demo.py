@@ -85,20 +85,24 @@ def _mix(color_a: str, color_b: str, t: float) -> str:
 class CourseDemoWindow:
     """模拟网课播放器：深色视频区 + 课程标题 + 大字幕。"""
 
-    def __init__(self, course: str, chapter: str, topmost: bool = True):
+    def __init__(self, course: str, chapter: str, topmost: bool = True,
+                 geometry: str | None = None):
         self._course = course
         self.root = tk.Tk()
         self.root.configure(bg=BG)
         self.root.title("{} · {}".format(DEMO_WINDOW_KEY, course))
         self.root.minsize(860, 560)
 
-        screen_w = self.root.winfo_screenwidth()
-        screen_h = self.root.winfo_screenheight()
-        width = min(1100, max(860, screen_w - 120))
-        height = min(640, max(560, screen_h - 180))
-        x = max(20, (screen_w - width) // 2)
-        y = max(20, (screen_h - height) // 3)
-        self.root.geometry("{}x{}+{}+{}".format(width, height, x, y))
+        if geometry:
+            self.root.geometry(geometry)
+        else:
+            screen_w = self.root.winfo_screenwidth()
+            screen_h = self.root.winfo_screenheight()
+            width = min(1100, max(860, screen_w - 120))
+            height = min(640, max(560, screen_h - 180))
+            x = max(20, (screen_w - width) // 2)
+            y = max(20, (screen_h - height) // 3)
+            self.root.geometry("{}x{}+{}+{}".format(width, height, x, y))
         if topmost:
             self.root.attributes("-topmost", True)
 
@@ -216,8 +220,13 @@ class CourseDemoWindow:
         time.sleep(settle)
         self.root.update()
 
-    def hold(self) -> None:
-        """保持窗口，直到窗口内 Enter/Esc 或终端回车。"""
+    def hold(self, release_file: str | None = None) -> None:
+        """保持窗口，直到窗口内 Enter/Esc、终端回车，或 release_file 出现。
+
+        release_file 是给自动录制脚本的跨进程关窗信号：文件一出现就销毁窗口，
+        比依赖 WM_CLOSE / 进程 terminate 更干净。
+        """
+        release = Path(release_file) if release_file else None
         self.root.bind("<Return>", lambda _e: self.root.destroy())
         self.root.bind("<Escape>", lambda _e: self.root.destroy())
         close_event = threading.Event()
@@ -231,7 +240,7 @@ class CourseDemoWindow:
             threading.Thread(target=_wait_enter, daemon=True).start()
 
         def _poll() -> None:
-            if close_event.is_set():
+            if close_event.is_set() or (release is not None and release.exists()):
                 self.root.destroy()
                 return
             self.root.after(120, _poll)
@@ -278,6 +287,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="窗口出现后不等待回车，立即采集")
     parser.add_argument("--no-topmost", action="store_true",
                         help="不强制窗口置顶")
+    parser.add_argument("--geometry", default=None,
+                        help="窗口几何，如 1100x640+40+120（默认自动居中）")
+    parser.add_argument("--release-file", default=None,
+                        help="出现该文件时自动关窗（自动录制脚本用）")
     parser.add_argument("--fast", action="store_true",
                         help="跳过 OCR，直接用页面文案（彩排用）")
     parser.add_argument("--verify", action="store_true",
@@ -292,7 +305,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print("[1/3] 打开模拟网课页面 ...", flush=True)
     win = CourseDemoWindow(args.course, args.chapter,
-                           topmost=not args.no_topmost)
+                           topmost=not args.no_topmost,
+                           geometry=args.geometry)
     win.show()
 
     # 录屏友好：窗口出现后先停住，让使用者摆窗口 / 开录制，再按 Enter 采集。
@@ -351,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(2.0)
             win.close()
         else:
-            win.hold()
+            win.hold(release_file=args.release_file)
         return 1
 
     meta = payload
@@ -391,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         win.close()
     else:
         print("\n录屏完成：在窗口内按 Enter（或终端回车）关闭。", flush=True)
-        win.hold()
+        win.hold(release_file=args.release_file)
     return 0
 
 
