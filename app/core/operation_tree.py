@@ -45,7 +45,8 @@ LOG = logging.getLogger("moray-ghost.optree")
 
 MAX_STEPS = 64
 MAX_SLEEP_S = 5.0
-INPUT_OPS = ("move", "drag", "key", "hotkey", "type", "scroll")
+INPUT_OPS = ("move", "click", "double_click", "drag", "key",
+             "hotkey", "type", "scroll")
 ALL_OPS = ("focus", "wait_stable", "snapshot", "assert_change",
            "assert_title", "sleep", "release_keys") + INPUT_OPS
 STEP_KEYS = frozenset({
@@ -60,7 +61,8 @@ STEP_KEYS = frozenset({
     # scroll
     "dy_scroll", "smooth",
     # wait/assert
-    "timeout", "backend", "stable_frames", "stable_ratio", "frames",
+    "settle_seconds", "timeout", "backend", "stable_frames",
+    "stable_ratio", "frames",
     "frame", "min_mean", "contains", "ms", "seconds",
 })
 
@@ -233,6 +235,11 @@ def _payload(step: Dict[str, Any], action: str, hwnd: int,
     if action == "move":
         x, y = _resolve_point(step, box)
         payload.update({"x": x, "y": y})
+    elif action in ("click", "double_click"):
+        x, y = _resolve_point(step, box)
+        payload.update({"x": x, "y": y})
+        if step.get("button"):
+            payload["button"] = str(step["button"]).strip().lower()
     elif action == "drag":
         payload.update({
             "points": _drag_points(step, box),
@@ -257,6 +264,10 @@ def _payload(step: Dict[str, Any], action: str, hwnd: int,
         payload["text"] = str(step.get("text") or "")
         if action == "hotkey":
             payload["channel"] = "physical"  # hotkey 虚拟通道不支持
+        if action == "type" and (step.get("frac") is not None
+                                 or step.get("x") is not None):
+            x, y = _resolve_point(step, box)
+            payload.update({"x": x, "y": y})
     elif action == "scroll":
         x, y = _resolve_point(step, box)
         payload.update({
