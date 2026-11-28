@@ -2,14 +2,18 @@
 
 > **Give your AI hands and eyes. 让 AI 真正接管你的桌面，告别昂贵的云端 API 和致命的坐标幻觉。**
 
-![version](https://img.shields.io/badge/version-0.17.0-blue)
+![release](https://img.shields.io/badge/release-v1.0.0-2ea44f)
+![license](https://img.shields.io/badge/license-MIT-green)
+![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-8B5CF6)
 ![python](https://img.shields.io/badge/python-3.12.2-3776AB?logo=python&logoColor=white)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6)
-![regression](https://img.shields.io/badge/regression-500%2B%20checks%20passed-brightgreen)
+![regression](https://img.shields.io/badge/regression-700%2B%20checks%20passed-brightgreen)
 ![audit](https://img.shields.io/badge/audit-JSONL%20%2B%20token%20fingerprint-lightgrey)
 
+**Latest stable: [v1.0.0](https://github.com/aliangmo2026/moray-ghost/releases/tag/v1.0.0) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)**
+
 <p align="center">
-  <img src="docs/assets/fat_fish_drawing_color.gif" alt="Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!" width="480">
+  <img src="docs/assets/fat_fish_drawing_color.gif" alt="Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!" width="420">
 </p>
 
 <p align="center"><b>Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!</b></p>
@@ -33,6 +37,7 @@ Moray-Ghost is a **local-first Windows GUI agent engine**: mss capture + local O
 | **Single task / 只能单任务** | **v0.17 concurrency**：默认 **4 worker** 任务池 + **按 root hwnd 的细粒度窗口锁**；不同窗口真并行，同窗口严格串行；`GHOST_MAX_CONCURRENT_TASKS=1` 一键退回 v0.16 FIFO。 |
 | **Physical mouse hijacked / 抢鼠标** | **v0.17 virtual channel**：`channel=virtual` 用 PostMessage 投递 `WM_CHAR` / `WM_LBUTTON*` / `WM_MOUSEMOVE`；**物理鼠标零位移、不抢前台**；128px PrintWindow/WM_GETTEXT 校验，无效果才审计降级 physical。 |
 | **One OS only / 只能 Windows** | **Platform abstraction**：`BaseScreen` / `BaseInput` 契约；Windows 真身；macOS/Linux 是诚实的 `NotImplementedError` 骨架，绝不假装能跑。 |
+| **2D only / 只能点 2D 界面** | **v0.20 3D viewport**：GPU 感知截图（WGC→DXGI→mss 三级后端）、中键 orbit / Shift+中键 pan 原语、`expect_change` 像素断言；FreeCAD / Blender 真机工业级 Demo 实证。 |
 
 ---
 
@@ -47,6 +52,8 @@ Moray-Ghost is a **local-first Windows GUI agent engine**: mss capture + local O
 - 🌐 **CDP Browser Channel** — Playwright `connect_over_cdp`；点击/填表/滚动/截图；DOM 文本 Ghost Guard；与原生动作同一冻结/令牌/审计语义。
 - 📈 **Self-Evolving Skills** — pynput 静默录制点击/打字/滚动；点击帧 + VLM 语义标注；SQLite 技能库；回放走 `run_action` 全门禁，噪声点击可容忍跳过。
 - 🧩 **Cross-Platform Drivers** — Windows 真身；macOS/Linux 骨架；`app/platforms/` 按 `sys.platform` 动态加载，单一模块状态零分裂。
+- 🧊 **3D Viewport Perception (v1.0)** — GPU-aware capture (WGC → DXGI → mss auto-fallback)；`drag button=middle` orbit / `modifiers=[shift]` pan；`expect_change` pixel assertions；virtual VK channel bypasses IME (`VK_PROCESSKEY 229` 免疫)；UIA read-only sensor with timeout + circuit breaker; Operation Tree JSON 编排（每步仍走全门禁）。
+- 📜 **Versioned contract** — SemVer（`CHANGELOG.md`）；MIT License；安全语义收紧 = MINOR bump，调用方永远可感知。
 
 ---
 
@@ -103,7 +110,20 @@ GHOST_READ_ONLY_MODE=true
 
 ---
 
-## 🎬 Demo Reel / 实战实拍
+## 🎬 Industrial Demos · v1.0.0 工业级实拍（真机、未剪、可复现）
+
+| FreeCAD · Parametric Flange | Blender · Shortcut Array |
+| :---: | :---: |
+| [![FreeCAD flange](docs/assets/freecad_flange_demo.gif)](docs/assets/freecad_flange_demo.gif) | [![Blender array](docs/assets/blender_array_demo.gif)](docs/assets/blender_array_demo.gif) |
+| Ghost 打开 FreeCAD → UIA 驱动向导/新建文档 → 控制台逐字符键入 21 条建模命令（R50/R20 同心圆 + 6×R5 螺栓孔 + Pad 10mm）→ MMB 平移 + Shift+MMB 旋转 → Numpad 视角切换。模型树 Sketch/Pad/Body 经 UIA 断言。 | Ghost 在 Blender Python 控制台逐字符键入：删除立方体 → UV Sphere → Array 修改器 `count=5, offset=(2,0,0)`（物理键盘精确数值）→ 全景 → 丝滑 orbit。遥测真值：`GhostArray(count=5, ox=2.0)`。 |
+| [![Blender orbit](docs/assets/blender_auto_orbit.gif)](docs/assets/blender_auto_orbit.gif) | |
+| 彩蛋：Ghost 中键拖拽真机旋转 Blender 视口 **67.9°**，`bpy` 四元数 + WGC 像素差双源验证。 | |
+
+> 录制脚本全部入库可复现：`scripts/record_freecad_flange.py` · `scripts/record_blender_array.py` · `scripts/record_blender_demo.py`
+
+---
+
+## 🎬 Classic Demo Reel / 经典实拍
 
 | Native GUI RAG + Ghost Guard | Browser Form + Ghost Guard | CAD Command Stream |
 | :---: | :---: | :---: |
