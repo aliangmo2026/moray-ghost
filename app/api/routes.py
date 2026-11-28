@@ -175,7 +175,7 @@ def screenshot_thumb(
 class ExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="allow")  # 主仓多传的字段直接忽略，绝不 422
 
-    action: str = Field(..., description="click|double_click|right_click|move|type|hotkey|drag|scroll")
+    action: str = Field(..., description="click|double_click|right_click|move|type|hotkey|key|drag|scroll")
     x: Optional[int] = None
     y: Optional[int] = None
     text: Optional[str] = None
@@ -202,6 +202,16 @@ class ExecuteRequest(BaseModel):
     source_height: Optional[int] = None
     # 录制提示：录制会话期间作为步骤的 hwnd（缺省用动作发生时的前台窗口）
     hwnd: Optional[int] = None
+    # v0.20 drag 原语：left（默认）| middle（3D 视口 orbit/pan）| right
+    button: Optional[str] = Field(default=None,
+                                  description="drag 按键: left|middle|right")
+    # v0.20 drag 修饰键：物理按住（virtual 通道转消息形态 + MK 位）
+    modifiers: Optional[List[str]] = Field(
+        default=None, description="drag 修饰键: shift/ctrl/alt")
+    # v0.20 视口断言：动作前后用 viewport（WGC 优先）抓目标窗口客户区，
+    # 像素差异达到阈值才算成功；模式由 GHOST_VIEWPORT_VERIFY_MODE 控制
+    # （warn=只上报 / require=409 VIEWPORT_UNVERIFIED / off=忽略）。
+    expect_change: Optional[bool] = None
     # v0.17 输入通道：physical（默认，真实鼠标键盘）| virtual（PostMessage，
     # 不移动物理鼠标、不抢前台；必须有 hwnd）。virtual 支持 click 系/type/
     # drag/scroll；move/hotkey 不支持（400 VIRTUAL_UNSUPPORTED）。

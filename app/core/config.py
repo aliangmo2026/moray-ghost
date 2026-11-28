@@ -162,6 +162,32 @@ VIRTUAL_TYPE_INTERVAL_MS = float(
 # 自动串行，physical 仍受全局物理锁约束。1 = 退回 v0.16 串行行为。
 MAX_CONCURRENT_TASKS = int(os.getenv("GHOST_MAX_CONCURRENT_TASKS", "4"))
 
+# ---- v0.20 视口感知（viewport：GPU 感知截图 + 像素差异断言） ---------------
+# 捕获后端：auto（默认：wgc → dxcam → mss 依次探测）| wgc | dxcam | mss |
+# printwindow（仅诊断；OpenGL 双缓冲下 PrintWindow 常拿陈旧帧，不作验证）。
+# v0.20 探针实证：GL 视口上 mss 可能截到窗口背后的桌面、PrintWindow 拿旧帧，
+# 只有 WGC（Windows Graphics Capture，按 hwnd）在遮挡/后台下仍可信。
+VIEWPORT_BACKEND = (os.getenv("GHOST_VIEWPORT_BACKEND", "auto").strip().lower()
+                    or "auto")
+# 差异判据：单通道像素差 > PIXEL_TOL 记为变化；verified 要求
+# changed_px >= MIN_CHANGED_PX 且 ratio >= MIN_RATIO。
+VIEWPORT_PIXEL_TOL = int(os.getenv("GHOST_VIEWPORT_PIXEL_TOL", "12"))
+VIEWPORT_MIN_CHANGED_PX = int(os.getenv("GHOST_VIEWPORT_MIN_CHANGED_PX", "12"))
+VIEWPORT_MIN_RATIO = float(os.getenv("GHOST_VIEWPORT_MIN_RATIO", "0.0008"))
+# diff 用降采样上限（长边）；WGC 帧是窗口原尺寸，降采样省 CPU。
+VIEWPORT_MAX_SIDE = int(os.getenv("GHOST_VIEWPORT_MAX_SIDE", "640"))
+# wait_stable：连续 STABLE_FRAMES 帧差异低于阈值 → 画面稳定（GL 首帧合成竞态）。
+VIEWPORT_STABLE_FRAMES = int(os.getenv("GHOST_VIEWPORT_STABLE_FRAMES", "3"))
+VIEWPORT_STABLE_TIMEOUT = float(os.getenv("GHOST_VIEWPORT_STABLE_TIMEOUT", "6.0"))
+VIEWPORT_STABLE_INTERVAL = float(os.getenv("GHOST_VIEWPORT_STABLE_INTERVAL", "0.25"))
+VIEWPORT_STABLE_RATIO = float(os.getenv("GHOST_VIEWPORT_STABLE_RATIO", "0.0008"))
+# expect_change 验证模式：warn（默认：不可验证/未变化如实上报，不判失败）|
+# require（不可验证或未变化 → 409 VIEWPORT_UNVERIFIED）| off（忽略期望）。
+VIEWPORT_VERIFY_MODE = (os.getenv("GHOST_VIEWPORT_VERIFY_MODE", "warn")
+                        .strip().lower() or "warn")
+# 单次 WGC 捕获硬超时（秒）。
+VIEWPORT_CAPTURE_TIMEOUT = float(os.getenv("GHOST_VIEWPORT_CAPTURE_TIMEOUT", "4.0"))
+
 # ---- v0.8.0 MCP 多模态感知（VL Driver） ------------------------------------
 
 # 感知后端：auto（默认：llama 可用→llama，否则 ocr，否则 native）|

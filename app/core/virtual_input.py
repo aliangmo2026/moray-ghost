@@ -873,6 +873,262 @@ def virtual_scroll(hwnd: Any, x: int, y: int, dy: int) -> Dict[str, Any]:
             "messages_posted": 1, "delta": int(delta)}
 
 
+# ---- v0.20 键盘直投（WM_KEYDOWN/WM_KEYUP）：3D 软件快捷键通道 --------------
+# v0.20 探针实证（scripts/_v20_probe_ime.py）：中文 IME 会把 pyautogui /
+# keyboard.send / SendInput 的字母键全部吃成 VK_PROCESSKEY(229)（连续字母
+# 甚至被合成中文）；只有 PostMessage WM_KEYDOWN/UP 直投能让 Blender 式
+# 快捷键（G/S/R + 数字 + Enter）真实到达目标窗口——Tk / 经典 Win32 /
+# SDL-OpenGL / 目标非前台（后台）全部实测生效。
+#
+# 诚实边界：
+# - PostMessage 不更新 GetKeyState/GetAsyncKeyState——读取线程状态的应用
+#   看不到这些键；修饰键同时投 WM_KEYDOWN/UP 消息 + 在鼠标消息 wParam 里
+#   置 MK_SHIFT/MK_CONTROL 位，两类应用各取所需；
+# - 提权窗口（UIPI）拒绝非提权进程的消息——与现有 click 投递同一限制；
+# - 依赖 raw input 的应用可能忽略合成消息——auto 探测失败即如实降级。
+
+WM_MBUTTONDBLCLK = 0x0209
+MK_SHIFT = 0x0004
+MK_CONTROL = 0x0002
+
+# key 名 → (VK, Set-1 make scan code)。US 布局；扩展键（方向键等）在
+# _KEY_LPARAM 里自动带 extended 标志位。
+VK_SCAN: Dict[str, Tuple[int, int]] = {}
+for _ch, _vk, _sc in [
+    ("a", 0x41, 0x1E), ("b", 0x42, 0x30), ("c", 0x43, 0x2E), ("d", 0x44, 0x20),
+    ("e", 0x45, 0x12), ("f", 0x46, 0x21), ("g", 0x47, 0x22), ("h", 0x48, 0x23),
+    ("i", 0x49, 0x17), ("j", 0x4A, 0x24), ("k", 0x4B, 0x25), ("l", 0x4C, 0x26),
+    ("m", 0x4D, 0x32), ("n", 0x4E, 0x31), ("o", 0x4F, 0x18), ("p", 0x50, 0x19),
+    ("q", 0x51, 0x10), ("r", 0x52, 0x13), ("s", 0x53, 0x1F), ("t", 0x54, 0x14),
+    ("u", 0x55, 0x16), ("v", 0x56, 0x2F), ("w", 0x57, 0x11), ("x", 0x58, 0x2D),
+    ("y", 0x59, 0x15), ("z", 0x5A, 0x2C),
+    ("1", 0x31, 0x02), ("2", 0x32, 0x03), ("3", 0x33, 0x04), ("4", 0x34, 0x05),
+    ("5", 0x35, 0x06), ("6", 0x36, 0x07), ("7", 0x37, 0x08), ("8", 0x38, 0x09),
+    ("9", 0x39, 0x0A), ("0", 0x30, 0x0B),
+    ("enter", 0x0D, 0x1C), ("escape", 0x1B, 0x01), ("backspace", 0x08, 0x0E),
+    ("tab", 0x09, 0x0F), ("space", 0x20, 0x39),
+    ("left", 0x25, 0x4B), ("up", 0x26, 0x48), ("right", 0x27, 0x4D),
+    ("down", 0x28, 0x50),
+    ("delete", 0x2E, 0x53), ("insert", 0x2D, 0x52), ("home", 0x24, 0x47),
+    ("end", 0x23, 0x4F), ("pageup", 0x21, 0x49), ("pagedown", 0x22, 0x51),
+    ("f1", 0x70, 0x3B), ("f2", 0x70 + 1, 0x3C), ("f3", 0x70 + 2, 0x3D),
+    ("f4", 0x70 + 3, 0x3E), ("f5", 0x70 + 4, 0x3F), ("f6", 0x70 + 5, 0x40),
+    ("f7", 0x70 + 6, 0x41), ("f8", 0x70 + 7, 0x42), ("f9", 0x70 + 8, 0x43),
+    ("f10", 0x70 + 9, 0x44), ("f11", 0x70 + 10, 0x57),
+    ("f12", 0x70 + 11, 0x58),
+    ("shift", 0x10, 0x2A), ("ctrl", 0x11, 0x1D), ("alt", 0x12, 0x38),
+    ("plus", 0xBB, 0x0D), ("minus", 0xBD, 0x0C), ("comma", 0xBC, 0x33),
+    ("period", 0xBE, 0x34), ("slash", 0xBF, 0x35),
+    ("semicolon", 0xBA, 0x27), ("quote", 0xDE, 0x28),
+    ("bracketleft", 0xDB, 0x1A), ("bracketright", 0xDD, 0x1B),
+    ("backslash", 0xDC, 0x2B), ("grave", 0xC0, 0x29),
+    ("numpad0", 0x60, 0x52), ("numpad1", 0x60 + 1, 0x4F),
+    ("numpad2", 0x60 + 2, 0x50), ("numpad3", 0x60 + 3, 0x51),
+    ("numpad4", 0x60 + 4, 0x4B), ("numpad5", 0x60 + 5, 0x4C),
+    ("numpad6", 0x60 + 6, 0x4D), ("numpad7", 0x60 + 7, 0x47),
+    ("numpad8", 0x60 + 8, 0x48), ("numpad9", 0x60 + 9, 0x49),
+    ("numpadenter", 0x0D, 0x1C),
+]:
+    VK_SCAN[_ch] = (int(_vk), int(_sc))
+
+# 方向键/编辑键区需要 extended 标志（lParam bit24），否则部分应用把
+# 方向键当成小键盘键。
+_EXTENDED_SCANS = {0x4B, 0x48, 0x4D, 0x50, 0x53, 0x52, 0x47, 0x4F, 0x49, 0x51}
+
+_KEY_LOCK = threading.RLock()
+
+
+def _key_lparam(vk: int, scan: int, down: bool) -> int:
+    lp = 1 | (int(scan) << 16)
+    if int(scan) in _EXTENDED_SCANS:
+        lp |= 0x01000000  # extended-key 标志（bit 24）
+    if not down:
+        lp |= (1 << 30) | (1 << 31)  # previous-key-state + transition
+    return lp
+
+
+def validate_key_name(key: str) -> Tuple[int, int]:
+    """key 名 → (vk, scan)；未知键名抛 VirtualInputError（诚实拒绝）。"""
+    name = str(key or "").strip().lower()
+    if name not in VK_SCAN:
+        raise VirtualInputError(
+            "unknown key name: " + repr(key) + " (supported: "
+            + ", ".join(sorted(VK_SCAN)) + ")",
+            code="VIRTUAL_UNKNOWN_KEY", key=str(key))
+    return VK_SCAN[name]
+
+
+def _post_key_event(root: int, key: str, down: bool) -> None:
+    vk, scan = validate_key_name(key)
+    _post(root, WM_KEYDOWN if down else WM_KEYUP, vk,
+          _key_lparam(vk, scan, down))
+
+
+def virtual_key(hwnd: Any, key: str, hold_ms: int = 30) -> Dict[str, Any]:
+    """直投单个键（WM_KEYDOWN → hold → WM_KEYUP），绕过 IME 的 229 拦截。
+
+    不碰物理键盘、不需要前台；给 Blender 式模态快捷键（G/S/R + 数字 +
+    Enter/Esc）用。返回值含 vk/scan 元数据供审计。
+    """
+    _require()
+    vk, scan = validate_key_name(key)
+    root = root_window(hwnd)
+    with _KEY_LOCK:
+        _post_key_event(root, key, True)
+        if hold_ms and int(hold_ms) > 0:
+            time.sleep(min(int(hold_ms), 200) / 1000.0)
+        _post_key_event(root, key, False)
+    return {"channel": "virtual", "op": "key", "root_hwnd": root,
+            "key": str(key).lower(), "vk": int(vk), "scan": int(scan),
+            "hold_ms": int(hold_ms or 0), "messages_posted": 2}
+
+
+def virtual_key_sequence(hwnd: Any, keys: Sequence[str],
+                         interval_ms: int = 40, hold_ms: int = 30
+                         ) -> Dict[str, Any]:
+    """直投一组键（每个键之间 interval_ms 间隔）；全部先校验再投递。"""
+    _require()
+    names = [str(k).strip().lower() for k in keys]
+    if not names:
+        raise VirtualInputError("key sequence requires >=1 key",
+                                code="VIRTUAL_BAD_TEXT")
+    for n in names:
+        validate_key_name(n)
+    root = root_window(hwnd)
+    metas: List[Dict[str, Any]] = []
+    with _KEY_LOCK:
+        for i, n in enumerate(names):
+            if i and interval_ms and int(interval_ms) > 0:
+                time.sleep(min(int(interval_ms), 200) / 1000.0)
+            metas.append(virtual_key(root, n, hold_ms=hold_ms))
+    return {"channel": "virtual", "op": "key_sequence",
+            "root_hwnd": root, "sent": [m["key"] for m in metas],
+            "messages_posted": 2 * len(metas),
+            "interval_ms": int(interval_ms or 0)}
+
+
+_MODIFIER_NAMES = ("shift", "ctrl", "alt")
+
+
+def _modifier_wparam_bits(modifiers: Sequence[str]) -> int:
+    bits = 0
+    for m in modifiers:
+        low = str(m).strip().lower()
+        if low == "shift":
+            bits |= MK_SHIFT
+        elif low == "ctrl":
+            bits |= MK_CONTROL
+    return bits
+
+
+def virtual_hotkey(hwnd: Any, combo: str, hold_ms: int = 30) -> Dict[str, Any]:
+    """直投组合键（如 ctrl+s）：修饰键 down → 主键 tap → 修饰键 up。
+
+    同步投递 WM_KEYDOWN/UP 消息形态的修饰键（Blender 等**从消息流读修饰
+    状态**的应用可用）；读 GetKeyState 的应用请用 physical 通道或混合
+    （物理按住 + 虚拟主键）。
+    """
+    _require()
+    parts = [p.strip().lower() for p in str(combo).split("+") if p.strip()]
+    if not parts:
+        raise VirtualInputError("hotkey combo is empty",
+                                code="VIRTUAL_BAD_TEXT")
+    for p in parts:
+        validate_key_name(p)
+    mods = [p for p in parts[:-1] if p in _MODIFIER_NAMES]
+    main = parts[-1]
+    root = root_window(hwnd)
+    with _KEY_LOCK:
+        for m in mods:
+            _post_key_event(root, m, True)
+        _post_key_event(root, main, True)
+        if hold_ms and int(hold_ms) > 0:
+            time.sleep(min(int(hold_ms), 200) / 1000.0)
+        _post_key_event(root, main, False)
+        for m in reversed(mods):
+            _post_key_event(root, m, False)
+    return {"channel": "virtual", "op": "hotkey", "root_hwnd": root,
+            "combo": "+".join(parts), "modifiers": mods, "key": main,
+            "messages_posted": 2 * (len(mods) + 1),
+            "hold_ms": int(hold_ms or 0)}
+
+
+def virtual_middle_drag(hwnd: Any, points: Sequence[Sequence[int]],
+                        duration_ms: int = 300, press_ms: int = 10,
+                        max_points: int = 400,
+                        modifiers: Sequence[str] = ()) -> Dict[str, Any]:
+    """向窗口投递一次**中键拖拽**（3D 视口 orbit/pan 的虚拟通道原语）。
+
+    消息序列：修饰键 down → WM_MOUSEMOVE → WM_MBUTTONDOWN(MK_MBUTTON) →
+    按节奏 WM_MOUSEMOVE(MK_MBUTTON) → WM_MBUTTONUP → 修饰键 up。全程投递给
+    同一个子控件（与 virtual_drag 同语义）。注意：PostMessage 不改物理
+    GetKeyState——需要真实键状态的应用走 physical 通道（button="middle"）。
+    """
+    _require()
+    pts: List[Tuple[int, int]] = []
+    for p in points:
+        if not isinstance(p, (list, tuple)) or len(p) < 2:
+            raise VirtualInputError("drag points must be [x,y] pairs",
+                                    code="VIRTUAL_BAD_POINTS")
+        pts.append((int(p[0]), int(p[1])))
+    if len(pts) < 2:
+        raise VirtualInputError("virtual drag requires >=2 points",
+                                code="VIRTUAL_BAD_POINTS")
+    if len(pts) > max_points:
+        step = (len(pts) - 1) / (max_points - 1)
+        pts = [pts[round(i * step)] for i in range(max_points)]
+    mods = []
+    for m in modifiers:
+        low = str(m).strip().lower()
+        if low not in _MODIFIER_NAMES:
+            raise VirtualInputError(
+                "unsupported drag modifier: " + repr(m),
+                code="VIRTUAL_BAD_MODIFIER")
+        mods.append(low)
+    root = root_window(hwnd)
+    target = _deepest_child(root, pts[0][0], pts[0][1])
+    local: List[Tuple[int, int]] = []
+    for px, py in pts:
+        cx, cy, _cr = _validate_client_point(target, px, py)
+        local.append((cx, cy))
+    total_s = min(max(int(duration_ms), 0), 10000) / 1000.0
+    delay = total_s / max(1, len(local) - 1)
+    wp_extra = _modifier_wparam_bits(mods)
+    lp0 = _makelparam(local[0][0], local[0][1])
+    posted = 0
+    with _KEY_LOCK:
+        for m in mods:
+            _post_key_event(target, m, True)
+            posted += 1
+        _post(target, WM_MOUSEMOVE, 0, lp0)
+        _post(target, WM_MBUTTONDOWN, MK_MBUTTON | wp_extra, lp0)
+        posted += 2
+        if press_ms > 0:
+            time.sleep(min(max(int(press_ms), 0), 200) / 1000.0)
+        t0 = time.perf_counter()
+        try:
+            for i, (cx, cy) in enumerate(local[1:], start=1):
+                _post(target, WM_MOUSEMOVE, MK_MBUTTON | wp_extra,
+                      _makelparam(cx, cy))
+                posted += 1
+                if delay > 0:
+                    ahead = t0 + delay * i - time.perf_counter()
+                    if ahead > 0:
+                        time.sleep(min(ahead, 0.05))
+        finally:
+            _post(target, WM_MBUTTONUP, 0,
+                  _makelparam(local[-1][0], local[-1][1]))
+            posted += 1
+            for m in reversed(mods):
+                _post_key_event(target, m, False)
+                posted += 1
+    return {"channel": "virtual", "op": "drag", "button": "middle",
+            "modifiers": mods, "root_hwnd": root,
+            "target_hwnd": int(target), "target_class": window_class(target),
+            "messages_posted": posted, "points": len(local),
+            "duration_ms": int(total_s * 1000)}
+
+
 # ---- 合成指针层（v0.17）：WinUI/内容岛的第二条后台通道 ---------------------
 _synth_lock = threading.RLock()
 _synth_available: Optional[bool] = None

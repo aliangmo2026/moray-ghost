@@ -38,7 +38,7 @@ import win32gui
 
 from . import backend, geometry, safety_gate, screen_mss, virtual_input
 from . import action_locks, action_log, audit_sink, authz, breaker, janitor
-from . import config, pacing, privacy, state_wait, tracing, vl_driver
+from . import config, pacing, privacy, state_wait, tracing, viewport, vl_driver
 from . import window_locator
 from .backend import FailSafeException
 
@@ -54,12 +54,15 @@ MAX_TRAJECTORY_POINTS = 2000        # drag 单段轨迹点上限（超限等距�
 MAX_SUBPATHS = 200                  # v0.16 多段轨迹（subpaths）段数上限
 MAX_SUBPATH_TOTAL_POINTS = 8000     # v0.16 多段轨迹全部段合计点数上限
 MAX_SCROLL_DY = 100000              # 单次滚轮幅度上限
+# v0.20：+ key（单键直投；物理走 pyautogui、虚拟走 WM_KEYDOWN 绕 IME）。
 VALID_ACTIONS = ("click", "double_click", "right_click", "move", "type",
-                 "hotkey", "drag", "scroll")
+                 "hotkey", "key", "drag", "scroll")
 COORD_ACTIONS = ("click", "double_click", "right_click", "move", "type",
                  "drag", "scroll")
 VALID_ACTIONS_TXT = ("click / double_click / right_click / move / type / "
-                     "hotkey / drag / scroll")
+                     "hotkey / key / drag / scroll")
+VALID_DRAG_BUTTONS = ("left", "middle", "right")
+VALID_DRAG_MODIFIERS = ("shift", "ctrl", "alt")
 
 
 class ActionError(Exception):
@@ -187,6 +190,14 @@ class StateWaitTimeoutError(ActionError):
     """v0.19：wait_before 未在超时内达到就绪状态——动作完全未执行（零输入）。"""
     status = 408
     error = "WAIT_TIMEOUT"
+
+
+class ViewportVerifyError(ActionError):
+    """v0.20：expect_change=require 且视口画面未发生可观测变化（或前后帧
+    无法抓取）——动作已执行但断言失败，409 上报。warn 模式不抛本错误，
+    只把 metrics 附在响应 body["viewport_change"] 里。"""
+    status = 409
+    error = "VIEWPORT_UNVERIFIED"
 
 
 class InternalActionError(ActionError):
@@ -436,6 +447,9 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise SafetyError("action 'type' requires non-empty text")
     if action == "hotkey" and not text:
         raise SafetyError("action 'hotkey' requires a combo like ctrl+s")
+    if action == "key" and not text:
+        raise SafetyError("action 'key' requires a single key name "
+                          "like g / enter / escape")
     if action in COORD_ACTIONS and (x is None or y is None) \
             and not (action == "drag"
                      and (payload.get("points") or payload.get("subpaths")
@@ -448,6 +462,18 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
     # v0.7 键盘黑名单（最高优先级、纯字符串零副作用）：系统级热键与破坏性文本
     # 在一切参数/坐标校验之前拒绝——绝不让危险输入走完整条管道。
     keys: Optional[List[str]] = None
+    if action == "key":
+        # v0.20：单键直投（3D 快捷键）。组合键请走 hotkey；系统级键一律黑名单。
+        if "+" in str(text):
+            raise SafetyError("action 'key' takes a single key name; use "
+                              "action 'hotkey' for combos like ctrl+s")
+        keys = _parse_hotkey(str(text))
+        if len(keys) != 1:
+            raise SafetyError("action 'key' takes a single key name, got "
+                              + repr(text))
+        reason = safety_gate.redline_hotkey(keys)
+        if reason:
+            raise HighRiskInputError(reason, combo=str(text), keys=keys)
     if action == "hotkey":
         keys = _parse_hotkey(str(text))
         reason = safety_gate.redline_hotkey(keys)
@@ -687,6 +713,39 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
         except ValueError as exc:
             raise SafetyError(str(exc)) from exc
     want_hwnd = payload.get("hwnd")
+    # v0.20：drag 按键/修饰键 + expect_change（视口像素断言）解析。
+    drag_button = "left"
+    drag_modifiers: List[str] = []
+    expect_change = bool(payload.get("expect_change"))
+    if action == "drag":
+        drag_button = str(payload.get("button") or "left").strip().lower()
+        if drag_button not in VALID_DRAG_BUTTONS:
+            raise SafetyError(
+                "drag button must be one of " + repr(VALID_DRAG_BUTTONS)
+                + ", got " + repr(payload.get("button")))
+        raw_mods = payload.get("modifiers")
+        if raw_mods is None:
+            raw_mods = []
+        if not isinstance(raw_mods, (list, tuple)):
+            raise SafetyError("drag modifiers must be a list like [\"shift\"]")
+        seen: List[str] = []
+        for m in raw_mods:
+            low = str(m).strip().lower()
+            if low not in VALID_DRAG_MODIFIERS:
+                raise SafetyError(
+                    "drag modifier must be one of "
+                    + repr(VALID_DRAG_MODIFIERS) + ", got " + repr(m))
+            if low not in seen:
+                seen.append(low)
+        drag_modifiers = seen
+    if expect_change:
+        mode = str(config.VIEWPORT_VERIFY_MODE).strip().lower()
+        if mode == "off":
+            expect_change = False
+        elif not want_hwnd:
+            raise SafetyError(
+                "expect_change requires an explicit hwnd (viewport "
+                "verification needs a target window to capture)")
     if channel == "virtual":
         # 虚拟通道的语义就是「操作指定窗口」：没有 hwnd 就无从投递，绝不
         # 猜前台窗口（那会把消息投给用户正在用的应用）。
@@ -700,7 +759,7 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
             raise VirtualInputUnsupportedError(
                 "action " + repr(action) + " is not supported on the virtual "
                 "channel (supported: click/double_click/right_click/type/"
-                "drag/scroll)", action=action)
+                "key/drag/scroll)", action=action)
     # 会打进窗口的输入一律要求令牌；move 无 hwnd 不与任何窗口交互 → 豁免
     needs_caps = action != "move" or want_hwnd is not None
     if needs_caps and caps is None:
@@ -797,6 +856,8 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
     if action == "drag":
         declared += min(max(int(payload.get("duration_ms") or 600),
                             100), 10000) / 1000.0
+    if expect_change:
+        declared += 2.0  # v0.20：前后两次视口捕获（WGC 一次 ~0.3-1s）
     budget_lock = float(config.ACTION_TIMEOUT)
     budget_exec = float(config.ACTION_TIMEOUT) + declared + 2.0  # 固定开销余量
 
@@ -851,7 +912,7 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
                 fp = breaker.make_fingerprint(
                     "virtual" if channel == "virtual" else "native",
                     action, x_req, y_req,
-                    text if action in ("type", "hotkey") else None)
+                    text if action in ("type", "hotkey", "key") else None)
                 trip = breaker.hit(fp)
                 if trip is not None:
                     box["trip"] = trip
@@ -869,7 +930,10 @@ def _run_action_impl(payload: Dict[str, Any]) -> Dict[str, Any]:
                     approval_token=approval_token,
                     channel=channel,
                     virtual_fallback=virtual_fallback,
-                    virtual_verify=virtual_verify)
+                    virtual_verify=virtual_verify,
+                    drag_button=drag_button,
+                    drag_modifiers=drag_modifiers,
+                    expect_change=expect_change)
             except BaseException as exc:  # noqa: BLE001  在请求线程原样重抛
                 box["e"] = exc
         finally:
@@ -972,7 +1036,7 @@ def _resolve_lock_target(action: str, want_hwnd: Optional[int],
     if action in ("click", "double_click", "right_click", "drag", "scroll") \
             and xi is not None and yi is not None:
         return backend.point_root((xi, yi))
-    if action in ("type", "hotkey"):
+    if action in ("type", "hotkey", "key"):
         return backend.foreground_hwnd()
     return None
 
@@ -982,14 +1046,15 @@ def _resolve_input_target(action: str, want_hwnd: Optional[int],
     """输入实际去向窗口（v0.7 锁内复核用）。
 
     显式 hwnd > 落点根窗口（click 系 / drag / scroll，取 point_root）>
-    前台窗口（type / hotkey 的文本只会进前台）。move 无 hwnd 不与窗口交互 → None。
+    前台窗口（type / hotkey / key 的文本只会进前台）。move 无 hwnd 不与窗口
+    交互 → None。
     """
     if want_hwnd:
         return int(want_hwnd)
     if action in ("click", "double_click", "right_click", "drag", "scroll") \
             and xi is not None and yi is not None:
         return backend.point_root((xi, yi))
-    if action in ("type", "hotkey"):
+    if action in ("type", "hotkey", "key"):
         return backend.foreground_hwnd()
     return None
 
@@ -1128,7 +1193,10 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
                        approval_token: Optional[str] = None,
                        channel: str = "physical",
                        virtual_fallback: bool = True,
-                       virtual_verify: bool = True
+                       virtual_verify: bool = True,
+                       drag_button: str = "left",
+                       drag_modifiers: Optional[List[str]] = None,
+                       expect_change: bool = False
                        ) -> Dict[str, Any]:
     if channel == "virtual":
         return _run_virtual_action(
@@ -1136,7 +1204,9 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
             include_before_b64, x_req, y_req, coord_source, resolved_physical,
             want_hwnd, caps, trajectory, trajectory_t, scroll_dy,
             scroll_smooth, abort, include_after_b64, subpaths, subpaths_t,
-            approval_token, virtual_fallback, virtual_verify)
+            approval_token, virtual_fallback, virtual_verify,
+            drag_button=drag_button, drag_modifiers=drag_modifiers,
+            expect_change=expect_change)
     t0 = time.perf_counter()
     # v0.7.2 硬超时中止点：请求线程已放弃本动作——此刻尚未产生任何输入，直接退出
     if abort is not None and abort.is_set():
@@ -1151,6 +1221,9 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
     cursor_after: List[int] = []
     before_img = None
     after_img = None
+    # v0.20 expect_change：视口前后帧 + 差异结论（physical 路径）
+    vp_before: Optional[Dict[str, Any]] = None
+    vp_verify: Optional[Dict[str, Any]] = None
 
     # 用户鼠标已停在角落：尚未执行任何动作就终止（整个动作级中止）
     cursor_now = backend.position()
@@ -1166,10 +1239,13 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
         before_img, origin = screen_mss.grab(monitor)
         before_path = str(screen_mss.save_audit(before_img, "before", fmt, quality))
         cursor_before = list(backend.position())
+        # v0.20 expect_change：动作前视口基线（WGC 优先；不可用时如实标注）
+        if expect_change and want_hwnd:
+            vp_before = viewport.snapshot(int(want_hwnd))
 
-        # type/hotkey 前台门禁（v0.4.1）：带 hwnd 提示时，打字目标必须是前台
-        # 窗口——绝不把文本打进别的应用（与 runner 的宏 type 门禁对齐）。
-        if action in ("type", "hotkey") and want_hwnd:
+        # type/hotkey/key 前台门禁（v0.4.1）：带 hwnd 提示时，打字目标必须是
+        # 前台窗口——绝不把文本/按键打进别的应用（与 runner 的宏 type 门禁对齐）。
+        if action in ("type", "hotkey", "key") and want_hwnd:
             fg = backend.foreground_hwnd()
             if fg != int(want_hwnd):
                 after_img, _ = screen_mss.grab(monitor)
@@ -1246,6 +1322,11 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
             backend.write_text(str(text))
         elif action == "hotkey":
             backend.hotkey(*keys)
+        elif action == "key":
+            # v0.20：单键物理注入（pyautogui VK 路径）。中文 IME 会把字母吃成
+            # VK_PROCESSKEY(229)——3D 快捷键请用 channel="virtual"（WM_KEYDOWN
+            # 直投，v0.20 探针实证）。
+            backend.hotkey(*keys)
         elif action == "drag":
             # 拖拽（v0.6 M1 → v0.16 多段）：起点已 moveTo+漂移校验；执行前先
             # 逐段做起/终点落点归属门禁（带 hwnd 时），执行中逐点 Fail-Safe，
@@ -1277,10 +1358,15 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
                                 after_screenshot_path=after_path)
             # 轨迹节奏完全由各段 points_t 自控；pyautogui 全局 PAUSE(0.05s)
             # 逐点施加会把 6s 拖拽拖成 ~25s（v0.7.2 实测），循环期间归零、
-            # 出环即还原。
+            # 出环即还原。v0.20：拖拽支持 middle/right 键（3D 视口 orbit/pan）
+            # 与按住的修饰键（Shift+中键=平移）；finally 释放全部按键/修饰键。
             prev_pause = getattr(backend.pyautogui, "PAUSE", 0)
             backend.pyautogui.PAUSE = 0
+            pressed_mods: List[str] = []
             try:
+                for mod in (drag_modifiers or []):
+                    backend.pyautogui.keyDown(mod)
+                    pressed_mods.append(mod)
                 for si, seg in enumerate(segments):
                     # 单段（legacy points/x2y2）用整段 trajectory_t；多段用
                     # 各段自带的相对节奏——漏掉前者会把 6s 拖拽跑成 1.5s。
@@ -1311,7 +1397,7 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
                                 + str(list(landed)) + "; released",
                                 before_screenshot_path=before_path,
                                 after_screenshot_path=after_path)
-                    backend.mouse_down("left")
+                    backend.mouse_down(drag_button)
                     seg_t0 = time.perf_counter()
                     try:
                         for i in range(1, len(seg)):
@@ -1356,6 +1442,11 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
                     finally:
                         backend.release_pointer_buttons()  # 抬笔：段间绝不连线
             finally:
+                for mod in reversed(pressed_mods):  # 修饰键先于指针键释放
+                    try:
+                        backend.pyautogui.keyUp(mod)
+                    except Exception:  # noqa: BLE001 释放失败不掩盖主流程
+                        pass
                 backend.release_pointer_buttons()  # 绝不把"按住"状态泄漏到系统
                 backend.pyautogui.PAUSE = prev_pause
         elif action == "scroll":
@@ -1387,6 +1478,18 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
         cursor_after = list(backend.position())
         after_img, _ = screen_mss.grab(monitor)
         after_path = str(screen_mss.save_audit(after_img, "after", fmt, quality))
+        # v0.20 expect_change：动作后视口快照 + 差异断言（require 模式失败即抛）
+        if expect_change and want_hwnd and vp_before is not None:
+            vp_after = viewport.snapshot(int(want_hwnd))
+            vp_verify = viewport.verify_change(vp_before, vp_after)
+            if (str(config.VIEWPORT_VERIFY_MODE).strip().lower() == "require"
+                    and not vp_verify.get("verified")):
+                raise ViewportVerifyError(
+                    "viewport did not change within assertion thresholds "
+                    "(expect_change=require)", action=action,
+                    hwnd=int(want_hwnd), viewport_change=vp_verify,
+                    before_screenshot_path=before_path,
+                    after_screenshot_path=after_path)
     except FailSafeException:
         janitor.release_input("action_failsafe")  # v0.7.1 失败路径清场
         scene_path, scene_b64 = _scene_shot(fmt, quality)
@@ -1416,6 +1519,7 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
     body: Dict[str, Any] = {
         "ok": True,
         "action": action,
+        "channel": "physical",
         "executed_at": _now_iso(),
         "cursor_before": cursor_before,
         "cursor_after": cursor_after,
@@ -1449,6 +1553,8 @@ def _run_locked_action(action: str, xi: Optional[int], yi: Optional[int],
         body["before_image_b64"] = screen_mss.b64_of(before_img, fmt, quality, scale)
     if visual_guard is not None:
         body["visual_guard"] = visual_guard
+    if vp_verify is not None:
+        body["viewport_change"] = vp_verify
     return body
 
 
@@ -1606,7 +1712,10 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
                         subpaths_t: Optional[List[List[int]]] = None,
                         approval_token: Optional[str] = None,
                         virtual_fallback: bool = True,
-                        virtual_verify: bool = True) -> Dict[str, Any]:
+                        virtual_verify: bool = True,
+                        drag_button: str = "left",
+                        drag_modifiers: Optional[List[str]] = None,
+                        expect_change: bool = False) -> Dict[str, Any]:
     """v0.17 虚拟通道执行：不移动物理鼠标、不抢前台、不碰剪贴板。
 
     与 physical 共用：Fail-Safe 角检查、窗口黑名单/能力令牌、Ghost Guard、
@@ -1633,6 +1742,9 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
     sig_before = None
     text_before: Optional[str] = None
     virtual_meta: Dict[str, Any] = {}
+    # v0.20 expect_change：视口前后帧 + 差异结论（virtual 路径）
+    vp_before: Optional[Dict[str, Any]] = None
+    vp_verify: Optional[Dict[str, Any]] = None
 
     cursor_now = backend.position()
     if _in_corner(cursor_now):
@@ -1646,6 +1758,9 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
         before_img, origin = screen_mss.grab(monitor)
         before_path = str(screen_mss.save_audit(before_img, "before", fmt, quality))
         cursor_before = list(backend.position())
+        # v0.20 expect_change：动作前视口基线（virtual 路径同样支持）
+        if expect_change and want_hwnd:
+            vp_before = viewport.snapshot(hwnd)
 
         # 与 physical 完全相同的窗口门禁（UAC FATAL → 黑名单 → 能力白名单）。
         target_hwnd = _resolve_input_target(action, hwnd, xi, yi)
@@ -1676,6 +1791,12 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
         elif action == "type":
             virtual_meta = virtual_input.virtual_type(
                 hwnd, str(text), interval_ms=config.VIRTUAL_TYPE_INTERVAL_MS)
+        elif action == "key":
+            # v0.20：单键直投（WM_KEYDOWN/UP），绕过 IME 的 229 拦截——
+            # 3D 软件模态快捷键（G/S/R + 数字 + Enter）的主通道。
+            virtual_meta = virtual_input.virtual_key(
+                hwnd, str(text), hold_ms=int(config.VIRTUAL_TYPE_INTERVAL_MS
+                                             * 1000) or 30)
         elif action == "drag":
             if trajectory is None:
                 raise InternalActionError(
@@ -1687,8 +1808,14 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
                 seg_ms = (int(subpaths_t[si][-1])
                           if subpaths_t is not None and si < len(subpaths_t)
                           else total_ms)
-                metas.append(virtual_input.virtual_drag(
-                    hwnd, seg, duration_ms=seg_ms))
+                if drag_button == "middle":
+                    # v0.20：中键虚拟拖拽（3D 视口 orbit/pan；修饰键走消息）
+                    metas.append(virtual_input.virtual_middle_drag(
+                        hwnd, seg, duration_ms=seg_ms,
+                        modifiers=drag_modifiers or []))
+                else:
+                    metas.append(virtual_input.virtual_drag(
+                        hwnd, seg, duration_ms=seg_ms))
             virtual_meta = {
                 "channel": "virtual", "op": "drag",
                 "segments": metas,
@@ -1712,12 +1839,32 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
             time.sleep(settle)
 
         verify: Dict[str, Any]
-        if virtual_verify:
+        if action == "key":
+            # v0.20：快捷键没有即时像素语义（模态启动可能只换光标/高亮），
+            # 128px 签名比对会误判「无效果」→ 诚实标注不可验证、不降级。
+            # 是否真的生效请用后续动作的 expect_change 断言。
+            verify = {"enabled": False, "verified": False, "method": "none",
+                      "reason": "key_not_verifiable (use expect_change on "
+                                "the follow-up action)"}
+        elif virtual_verify:
             verify = _verify_virtual(hwnd, action, text_before, sig_before, abort)
         else:
             verify = {"enabled": False, "verified": True,
                       "method": "disabled"}
         virtual_meta["mode"] = "postmessage"
+
+        # v0.20 expect_change：动作后视口快照 + 差异断言（virtual 路径）
+        if expect_change and vp_before is not None:
+            vp_after = viewport.snapshot(hwnd)
+            vp_verify = viewport.verify_change(vp_before, vp_after)
+            if (str(config.VIEWPORT_VERIFY_MODE).strip().lower() == "require"
+                    and not vp_verify.get("verified")):
+                raise ViewportVerifyError(
+                    "viewport did not change within assertion thresholds "
+                    "(expect_change=require)", action=action,
+                    hwnd=int(hwnd), viewport_change=vp_verify,
+                    before_screenshot_path=before_path,
+                    after_screenshot_path=after_path)
 
         # v0.17 第二层：WinUI/内容岛忽略 PostMessage → 合成笔注入（仍不碰
         # 物理鼠标）。只对 click/drag 有意义；type 的 WM_CHAR 已足够。
@@ -1818,6 +1965,13 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
         body["before_image_b64"] = screen_mss.b64_of(before_img, fmt, quality, scale)
     if visual_guard is not None:
         body["visual_guard"] = visual_guard
+    if vp_verify is not None:
+        body["viewport_change"] = vp_verify
+
+    if action == "key":
+        # v0.20：key 无像素验证 → 永不自动降级（physical 字母会被 IME 吃掉），
+        # 也不判 UNVERIFIED——生效与否由调用方的 expect_change 断言。
+        return body
 
     if verify.get("verified") or not virtual_fallback:
         if not verify.get("verified"):
@@ -1868,7 +2022,9 @@ def _run_virtual_action(action: str, xi: Optional[int], yi: Optional[int],
             include_after_b64=include_after_b64,
             subpaths=subpaths, subpaths_t=subpaths_t,
             approval_token=approval_token,
-            channel="physical", virtual_fallback=False, virtual_verify=False)
+            channel="physical", virtual_fallback=False, virtual_verify=False,
+            drag_button=drag_button, drag_modifiers=drag_modifiers,
+            expect_change=expect_change)
     finally:
         ACTION_LOCK.release()
 

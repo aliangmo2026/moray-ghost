@@ -1,0 +1,15 @@
+# v0.20 3D 视口空间感知：可选验证依赖（核心服务不强制依赖本文件）。
+# 安装顺序（windows-capture 必须在最后做一次 headless 收尾）：
+#   pip install -r requirements-v20.txt
+#   pip install --force-reinstall --no-deps opencv-python-headless==5.0.0.93
+# （windows-capture 依赖 opencv-python 完整版，会覆盖 headless；headless 与
+#   完整版同速且服务无 GUI，用 headless，见 requirements.txt 注释。）
+uiautomation==2.0.29    # v0.20 UIA 传感器（菜单栏/属性面板候选；只读，不做执行器）
+comtypes==1.5.0         # uiautomation/dxcam 共用的 COM 底座（STA 初始化）
+dxcam==0.3.0            # DXGI Desktop Duplication 桌面合成捕获（可见窗口次选后端）
+windows-capture==2.0.1  # Windows Graphics Capture：按 hwnd 抓 GPU 视口；
+                        # 遮挡/后台仍可抓（v0.20 探针实证 ratio 0.0000），
+                        # WGC 前须 RoInitialize(STA) + frame.convert_to_bgr().frame_buffer
+# ---- 测试替身（自建 OpenGL 视口靶窗；不进生产依赖）----
+pygame==2.6.1
+PyOpenGL==3.1.9
