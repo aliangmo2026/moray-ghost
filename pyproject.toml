@@ -1,0 +1,91 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "moray-ghost"
+version = "1.0.0"
+description = "The first industrial-grade, secure, local-VLM GUI Agent engine: see, type, drag, orbit - and refuse. Zero cloud keys, zero coordinate hallucination."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "aliangmo2026" }]
+requires-python = ">=3.10"
+keywords = [
+    "gui-agent", "computer-use", "automation", "windows", "desktop-agent",
+    "local-vlm", "mcp", "rag", "ui-automation", "safety",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Multimedia :: Graphics",
+]
+dependencies = [
+    "fastapi==0.162.0",
+    "uvicorn==0.54.0",
+    "mss==10.2.0",
+    "pyautogui==0.9.54",
+    "pillow==13.0.0",
+    "python-dotenv==1.2.4",
+    "requests==2.34.2",
+    "pyperclip==1.11.0",
+    "psutil==7.2.2",
+    "opencv-python-headless==5.0.0.93",
+    "pywin32==312",
+    "keyboard==0.13.5",
+    "playwright==1.64.1",
+]
+
+[project.optional-dependencies]
+# Local vision: OCR element tables + local Qwen2-VL GGUF inference.
+vision = [
+    "rapidocr-onnxruntime==1.4.4",
+    "onnxruntime==1.31.0",
+    "llama-cpp-python==0.3.36",
+]
+# MCP server surface (Cursor / Claude Desktop).
+mcp = ["mcp==2.3.0"]
+# Everything the reference demos and acceptance suites need.
+dev = [
+    "mcp==2.3.0",
+    "rapidocr-onnxruntime==1.4.4",
+    "onnxruntime==1.31.0",
+    "uiautomation==2.0.29",
+    "comtypes==1.5.0",
+    "dxcam==0.3.0",
+    "windows-capture==2.0.1",
+    "pygame==2.6.1",
+    "PyOpenGL==3.1.9",
+]
+
+[project.scripts]
+ghost = "ghost_cli:main"
+
+[project.urls]
+Homepage = "https://github.com/aliangmo2026/moray-ghost"
+Documentation = "https://github.com/aliangmo2026/moray-ghost#readme"
+Changelog = "https://github.com/aliangmo2026/moray-ghost/blob/master/CHANGELOG.md"
+Issues = "https://github.com/aliangmo2026/moray-ghost/issues"
+
+[tool.setuptools]
+packages = [
+    "app",
+    "app.api",
+    "app.core",
+    "app.platforms",
+]
+py-modules = ["ghost_cli", "mcp_server", "run"]
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]

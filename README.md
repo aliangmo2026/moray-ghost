@@ -175,6 +175,37 @@ GHOST_READ_ONLY_MODE=true
 
 ## ⚡ Quick Start / 60 秒起飞
 
+### Option A · pip（推荐，60 秒魔法时刻）
+
+```bash
+pip install moray-ghost          # Windows + Python 3.10+
+ghost demo                       # ← 屏幕立刻动起来：
+                                 #   1) 自建"支付靶窗"→ 403 PROTECTED_WINDOW 现场拦截
+                                 #   2) 自动拉起画图，鼠标自己画出精确六边形
+                                 #   3) 检测到本机 Blender 则 orbit 默认立方体
+ghost doctor                     # 环境体检（截图后端 / 模型 / 护城河）
+ghost serve --port 8000          # 启动 FastAPI 控制面（X-Ghost-Token 见 .env）
+```
+
+视觉增强（本地 OCR / Qwen2-VL，可选）：
+
+```bash
+pip install "moray-ghost[vision]"
+python download_models.py        # Qwen2-VL GGUF 权重
+```
+
+### Option B · 源码
+
+```bash
+git clone https://github.com/aliangmo2026/moray-ghost.git
+cd moray-ghost && python -m venv .venv && .venv\Scripts\pip install -e .
+.venv\Scripts\ghost demo
+```
+
+> ⚠️ `ghost demo` 会真实移动你的鼠标并拉起系统应用 —— 这正是它要证明的事：
+> 每一步都走完整安全管道（窗口锁 / 能力白名单 / 审计），并且第一段演示的就是
+> **护城河如何把一次指向"支付窗口"的点击拦成 403**。
+
 ### Windows one-click / 一键
 
 ```powershell
