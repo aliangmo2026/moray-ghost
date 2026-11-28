@@ -12,6 +12,26 @@
 
 **Latest stable: [v1.0.0](https://github.com/aliangmo2026/moray-ghost/releases/tag/v1.0.0) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)**
 
+## ⚡ Developer Quick Start / 开发者一键体验（3 行，60 秒）
+
+> **No API keys. No cloud. No model downloads. Watch the moat fire on your own screen.**
+
+```bash
+pip install moray-ghost
+ghost demo          # ← your screen comes ALIVE (see below)
+ghost serve         # ← FastAPI control plane + MCP for Cursor / Claude Desktop
+```
+
+What `ghost demo` does, live on your machine:
+
+1. 🛡️ **Watch the safety moat fire** — a decoy window titled like a payment app is built, Ghost tries to click its fake "pay" button, and the interception is printed **on the window itself**: `403 PROTECTED_WINDOW — zero input sent`.
+2. 🖱️ **Watch Ghost drive MS Paint** — your mouse draws a perfect hexagon through the full pipeline (window locks, capability tokens, audit ledger).
+3. 🧊 **3D check** — if Blender is installed, Ghost orbits the default cube with a middle-button drag, verified by pixel diff (`expect_change`).
+
+Full audit trail lands in `data/ghost_audit.jsonl` — replay it color-coded with `python scripts/audit_viewer.py`. Optional local vision (OCR + Qwen2-VL, no cloud): `pip install "moray-ghost[vision]"`.
+
+---
+
 <p align="center">
   <img src="docs/assets/fat_fish_drawing_color.gif" alt="Watch Ghost physically draw a DeepSeek Whale Girl using native mouse movements!" width="420">
 </p>
@@ -172,8 +192,6 @@ GHOST_READ_ONLY_MODE=true
 </details>
 
 ---
-
-## ⚡ Quick Start / 60 秒起飞
 
 ### Option A · pip（推荐，60 秒魔法时刻）
 
