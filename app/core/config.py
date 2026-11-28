@@ -188,6 +188,18 @@ VIEWPORT_VERIFY_MODE = (os.getenv("GHOST_VIEWPORT_VERIFY_MODE", "warn")
 # 单次 WGC 捕获硬超时（秒）。
 VIEWPORT_CAPTURE_TIMEOUT = float(os.getenv("GHOST_VIEWPORT_CAPTURE_TIMEOUT", "4.0"))
 
+# ---- v0.20 P1 UIA 传感器（uia_driver：菜单/属性面板只读层） ----------------
+# 能力边界（v0.20 探针实证）：经典 Win32 菜单/EDIT/Button 完整可枚举（坐标=
+# 物理像素）；Tk/OpenGL 视口内部 0 个控件；GL 树枚举 ~1s → 必须硬超时+熔断。
+UIA_ENABLED = os.getenv("GHOST_UIA_ENABLED", "true").strip().lower() \
+    in ("1", "true", "yes", "on")
+UIA_TIMEOUT = float(os.getenv("GHOST_UIA_TIMEOUT", "3.0"))
+UIA_MAX_DEPTH = int(os.getenv("GHOST_UIA_MAX_DEPTH", "4"))
+UIA_MAX_NODES = int(os.getenv("GHOST_UIA_MAX_NODES", "80"))
+# 连续超时/失败 N 次 → 熔断 COOLDOWN 秒（OpenGL 等重 UIA 目标会拖死线程）。
+UIA_BREAKER_THRESHOLD = int(os.getenv("GHOST_UIA_BREAKER_THRESHOLD", "3"))
+UIA_BREAKER_COOLDOWN = float(os.getenv("GHOST_UIA_BREAKER_COOLDOWN", "30.0"))
+
 # ---- v0.8.0 MCP 多模态感知（VL Driver） ------------------------------------
 
 # 感知后端：auto（默认：llama 可用→llama，否则 ocr，否则 native）|
