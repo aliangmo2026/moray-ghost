@@ -34,6 +34,8 @@
 
 ```bash
 pip install moray-ghost
+# PyPI not live yet? install straight from the tagged release:
+# pip install "git+https://github.com/aliangmo2026/moray-ghost.git@v1.0.1"
 ghost demo          # ← your screen comes ALIVE (see below)
 ghost serve         # ← FastAPI control plane + MCP for Cursor / Claude Desktop
 ```

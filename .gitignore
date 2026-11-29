@@ -9,3 +9,5 @@ logs/
 models/
 *.gguf
 moray_ghost.egg-info/
+dist/
+build/
