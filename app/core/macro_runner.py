@@ -23,7 +23,8 @@ import win32gui
 
 from . import environment, macro_store, safety_gate, screen_mss, window_locator
 from .controller import ActionError, run_action
-from .macro_matcher import find
+# v1.0.1 打包修复：cv2 只在真正匹配锚点时才需要（可选 dependency）。
+# 顶层 import 会让 app.main / task_routes 在无 OpenCV 环境下直接起不来。
 
 GA_ROOT = 2
 
@@ -170,6 +171,14 @@ def replay(macro_id: str, dry_run: bool = False, allow_fallback: bool = False,
                 result["status"] = "capture_failed"
                 results.append(result)
                 break
+            try:
+                from .macro_matcher import find  # 可选 cv2：延迟到匹配时导入
+            except ImportError as exc:
+                raise ReplayError(
+                    503, "DRAW_EXTRAS_MISSING",
+                    "macro replay needs OpenCV; install with: "
+                    "pip install \"moray-ghost[draw]\"",
+                    step_id=step_id, hwnd=hwnd) from exc
             m = find(img, anchor_b64, MATCH_THRESHOLD, hwnd=hwnd)
             if m.get("status") == "window_not_found":
                 failure = ReplayError(409, "WINDOW_NOT_FOUND",

@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core import backend, controller, macro_matcher, macro_recorder
+from app.core import backend, controller, macro_recorder
 from app.core import action_locks, action_log, authz, environment, screen_mss
 from app.core import task_queue, virtual_input
 from app.core import vl_driver, window_locator
@@ -274,6 +274,7 @@ def _record_step(req: ExecuteRequest, result: Dict[str, Any]) -> None:
     if action in ("click", "double_click", "right_click"):
         before_path = result.get("before_screenshot_path")
         if before_path and recorded_center:
+            from app.core import macro_matcher  # 可选 cv2：仅录制锚点时导入
             img = Image.open(before_path)
             b64, _center = macro_matcher.crop_around(
                 img, int(recorded_center[0]), int(recorded_center[1]), 64)

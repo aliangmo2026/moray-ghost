@@ -16,6 +16,51 @@ because callers must be able to detect the change.
 
 ---
 
+## [1.0.1] — 2026-11-29 · "Don't break the host environment"
+
+**Packaging-only patch.** No API, behavior, or safety-semantics change. Fixes a
+real incident: a global `pip install moray-ghost` forced `pillow==13.0.0` and
+`opencv-python-headless==5.0.0.93` onto the host environment and broke the
+user's existing `gradio` / `paddleocr` installations.
+
+### Fixed
+
+- **Exact pins removed from library metadata.** Core dependencies now use
+  compatible ranges (`fastapi>=0.110,<1.0`, `mss>=9,<11`,
+  `pyautogui>=0.9.54,<1.0`, …). Exact versions remain in `requirements.txt`
+  for reproducible development only.
+- **Pillow is lower-bound only** (`pillow>=10.0.0`, no upper cap). An upper cap
+  would force-downgrade environments that already have a newer working Pillow
+  — the same class of breakage in reverse.
+- **OpenCV removed from the core dependency graph.** `ghost demo`,
+  `ghost doctor`, `ghost serve` and the core HTTP API now work in a venv with
+  **no `cv2` at all**. Drawing / sketch / macro-anchor endpoints
+  (`/draw_*`, `/macro/probe`, `/macro/{id}/heal`) are the only consumers and
+  now live behind the optional `[draw]` extra; without it they return
+  `503 DRAW_EXTRAS_MISSING` (honest degradation, no 500).
+- **Heavy dependencies moved to extras**: `playwright` → `[browser]`,
+  `rapidocr`/`onnxruntime`/`llama-cpp-python` → `[vision]`, `mcp` → `[mcp]`,
+  `uiautomation`/`comtypes` → `[uia]`, `dxcam`/`windows-capture` →
+  `[gpu-capture]`. `[all]` and `[dev]` bundles remain available.
+- **README**: prominent venv warning at the top of Quick Start, with the exact
+  `python -m venv venv` commands and recovery guidance.
+
+### Added
+
+- `ghost version` now reads the installed package version via
+  `importlib.metadata` (falls back to `1.0.1` when run from source), so the CLI
+  can no longer drift from `pyproject.toml`.
+
+### Verified
+
+- Import matrix with `cv2` blocked: `ghost_cli` OK, `app.main` OK,
+  `/api/ghost/execute_action` + `/api/ghost/operation` present, `/draw_*`
+  absent (expected).
+- v1.0.0 suites unaffected: 72/72 3D perception, 25/25 P1 operation tree,
+  55/55 v19 security layers.
+
+---
+
 ## [1.0.0] — 2026-11-28 · "Hands and Eyes, Finally Steady"
 
 **First stable public release.** The engine that can see, type, drag, orbit —

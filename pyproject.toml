@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moray-ghost"
-version = "1.0.0"
+version = "1.0.1"
 description = "The first industrial-grade, secure, local-VLM GUI Agent engine: see, type, drag, orbit - and refuse. Zero cloud keys, zero coordinate hallucination."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -31,42 +31,79 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Topic :: Multimedia :: Graphics",
 ]
+
+# v1.0.1 packaging fix:
+# - No exact pins in library metadata: exact pins are what forced Pillow 13 /
+#   OpenCV 5 onto users' global environments and broke gradio / paddleocr.
+# - OpenCV (cv2) is NOT a core dependency. `ghost demo`, `ghost doctor` and the
+#   core HTTP API work without it; only drawing / macro-anchor endpoints need
+#   the optional [draw] extra.
+# - Heavy or conflict-prone packages live in extras: playwright, OpenCV,
+#   rapidocr, llama-cpp, MCP, UIA, GPU-capture backends.
+# - Pillow is lower-bound only (>=10.0.0) on purpose: an upper cap would
+#   force-downgrade environments that already have a newer, working Pillow
+#   (the same class of breakage we are fixing).
 dependencies = [
-    "fastapi==0.162.0",
-    "uvicorn==0.54.0",
-    "mss==10.2.0",
-    "pyautogui==0.9.54",
-    "pillow==13.0.0",
-    "python-dotenv==1.2.4",
-    "requests==2.34.2",
-    "pyperclip==1.11.0",
-    "psutil==7.2.2",
-    "opencv-python-headless==5.0.0.93",
-    "pywin32==312",
-    "keyboard==0.13.5",
-    "playwright==1.64.1",
+    "fastapi>=0.110,<1.0",
+    "uvicorn>=0.27,<1.0",
+    "mss>=9.0,<11.0",
+    "pyautogui>=0.9.54,<1.0",
+    "pillow>=10.0.0",
+    "python-dotenv>=1.0,<2.0",
+    "requests>=2.31,<3.0",
+    "pyperclip>=1.8,<2.0",
+    "psutil>=5.9,<8.0",
+    "pywin32>=306; sys_platform == 'win32'",
+    "keyboard>=0.13.5,<1.0; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
-# Local vision: OCR element tables + local Qwen2-VL GGUF inference.
-vision = [
-    "rapidocr-onnxruntime==1.4.4",
-    "onnxruntime==1.31.0",
-    "llama-cpp-python==0.3.36",
+# Drawing / sketch / macro-anchor endpoints (/draw_*, /macro/probe, heal).
+# Core ghost demo does NOT need this.
+draw = [
+    "opencv-python>=4.8.0.76,<5",
 ]
-# MCP server surface (Cursor / Claude Desktop).
-mcp = ["mcp==2.3.0"]
-# Everything the reference demos and acceptance suites need.
+# Local vision: OCR element tables + local Qwen2-VL GGUF inference.
+# Note: rapidocr-onnxruntime pulls its own opencv-python; install this only in
+# a dedicated venv if you also use [draw] (avoid two cv2 distributions).
+vision = [
+    "rapidocr-onnxruntime>=1.4,<2",
+    "onnxruntime>=1.16,<2",
+    "llama-cpp-python>=0.2,<1",
+]
+# CDP browser channel (Playwright; no bundled browser download).
+browser = ["playwright>=1.40,<2"]
+# Official MCP server (Cursor / Claude Desktop).
+mcp = ["mcp>=1.0,<3"]
+# Windows UIAutomation read-only sensor (v0.20).
+uia = ["uiautomation>=2.0,<3", "comtypes>=1.2,<2"]
+# GPU-aware capture backends (WGC / DXGI). windows-capture pulls opencv-python,
+# so keep this extra opt-in and prefer a dedicated venv.
+gpu-capture = ["dxcam>=0.3,<1", "windows-capture>=1.4,<3"]
+# Everything except the heavy GPU-capture stack.
+all = [
+    "opencv-python>=4.8.0.76,<5",
+    "rapidocr-onnxruntime>=1.4,<2",
+    "onnxruntime>=1.16,<2",
+    "llama-cpp-python>=0.2,<1",
+    "playwright>=1.40,<2",
+    "mcp>=1.0,<3",
+    "uiautomation>=2.0,<3",
+    "comtypes>=1.2,<2",
+]
 dev = [
-    "mcp==2.3.0",
-    "rapidocr-onnxruntime==1.4.4",
-    "onnxruntime==1.31.0",
-    "uiautomation==2.0.29",
-    "comtypes==1.5.0",
-    "dxcam==0.3.0",
-    "windows-capture==2.0.1",
-    "pygame==2.6.1",
-    "PyOpenGL==3.1.9",
+    "opencv-python>=4.8.0.76,<5",
+    "rapidocr-onnxruntime>=1.4,<2",
+    "onnxruntime>=1.16,<2",
+    "llama-cpp-python>=0.2,<1",
+    "playwright>=1.40,<2",
+    "mcp>=1.0,<3",
+    "uiautomation>=2.0,<3",
+    "comtypes>=1.2,<2",
+    "dxcam>=0.3,<1",
+    "windows-capture>=1.4,<3",
+    "pygame>=2.5,<3",
+    "PyOpenGL>=3.1,<4",
 ]
 
 [project.scripts]

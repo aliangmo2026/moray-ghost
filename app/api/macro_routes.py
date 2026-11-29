@@ -20,10 +20,28 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core import authz, environment, macro_matcher, macro_recorder
+from app.core import authz, environment, macro_recorder
+# v1.0.1 打包修复：OpenCV 是可选依赖（[draw] extra）。没有它时宏匹配/锚点
+# 相关端点返回 503 DRAW_EXTRAS_MISSING，而不是让整个服务起不来。
+try:
+    from app.core import macro_matcher
+    _CV2_AVAILABLE = True
+except ImportError:  # pragma: no cover - 取决于安装的 extras
+    macro_matcher = None  # type: ignore[assignment]
+    _CV2_AVAILABLE = False
 from app.core import macro_runner, macro_store, screen_mss, task_queue
 
 router = APIRouter(prefix="/api/ghost")
+
+
+def _draw_extras_missing() -> JSONResponse:
+    """OpenCV 未安装时的诚实降级（不 500、不假装成功）。"""
+    return JSONResponse(status_code=503, content={
+        "ok": False, "error": "DRAW_EXTRAS_MISSING",
+        "detail": "OpenCV is not installed; install optional extras with: "
+                  "pip install \"moray-ghost[draw]\"",
+        "hint": "ghost demo / core API work without it; only anchor "
+                "matching and drawing endpoints need OpenCV."})
 
 
 class ReplayBody(BaseModel):
@@ -146,6 +164,8 @@ def probe(body: ProbeBody):
     - window_not_found → 409，指定 hwnd 但窗口无效/最小化——主仓应恢复窗口后重试
     """
     t0 = time.perf_counter()
+    if not _CV2_AVAILABLE:
+        return _draw_extras_missing()
     mon_count = len(screen_mss.monitors())
     if body.monitor > mon_count - 1:
         return JSONResponse(status_code=400, content={
@@ -275,6 +295,8 @@ def heal(macro_id: str, body: HealBody):
             return JSONResponse(status_code=400, content={
                 "ok": False, "error": "BAD_REQUEST",
                 "detail": "vision.center out of screen: " + str((cx, cy))})
+        if not _CV2_AVAILABLE:
+            return _draw_extras_missing()
         b64, _c = macro_matcher.crop_around(img, cx, cy, 64)
         new_center = [cx, cy]
     else:
@@ -283,6 +305,8 @@ def heal(macro_id: str, body: HealBody):
                 "ok": False, "error": "BAD_REQUEST",
                 "detail": "mode=reanchor requires vision.crop"})
         try:
+            if not _CV2_AVAILABLE:
+                return _draw_extras_missing()
             macro_matcher.decode_anchor(body.vision.crop)
         except ValueError as exc:
             return JSONResponse(status_code=400, content={

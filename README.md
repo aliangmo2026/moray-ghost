@@ -2,7 +2,7 @@
 
 > **Give your AI hands and eyes. 让 AI 真正接管你的桌面，告别昂贵的云端 API 和致命的坐标幻觉。**
 
-![release](https://img.shields.io/badge/release-v1.0.0-2ea44f)
+![release](https://img.shields.io/badge/release-v1.0.1-2ea44f)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-8B5CF6)
 ![python](https://img.shields.io/badge/python-3.12.2-3776AB?logo=python&logoColor=white)
@@ -10,11 +10,27 @@
 ![regression](https://img.shields.io/badge/regression-700%2B%20checks%20passed-brightgreen)
 ![audit](https://img.shields.io/badge/audit-JSONL%20%2B%20token%20fingerprint-lightgrey)
 
-**Latest stable: [v1.0.0](https://github.com/aliangmo2026/moray-ghost/releases/tag/v1.0.0) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)**
+**Latest stable: [v1.0.1](https://github.com/aliangmo2026/moray-ghost/releases/tag/v1.0.1) · [Changelog](CHANGELOG.md) · [License (MIT)](LICENSE)**
 
 ## ⚡ Developer Quick Start / 开发者一键体验（3 行，60 秒）
 
 > **No API keys. No cloud. No model downloads. Watch the moat fire on your own screen.**
+
+<h3 align="center">⚠️ 强烈建议在虚拟环境（venv）中安装 — 保护你现有的 Python 环境</h3>
+
+> **全局 `pip install` 会与系统里已有的 Pillow / OpenCV 等库互相覆盖**，
+> 可能导致 gradio、paddleocr、torch 等依赖断裂（v1.0.0 的真实事故）。
+> 这是 Python 生态的通用风险，**不是本项目特有**——请务必先建 venv：
+>
+> ```bash
+> python -m venv venv
+> .\venv\Scripts\activate          # Windows
+> # source venv/bin/activate       # macOS / Linux（引擎本体仅支持 Windows）
+> ```
+>
+> 已经全局安装过、环境被破坏？先 `pip uninstall moray-ghost`，再按各包官方
+> 指引恢复版本；最稳妥的做法是重建 venv。**v1.0.1 起核心包不再安装 OpenCV，
+> 也不再强制 Pillow 版本**，但 venv 仍是最佳实践。
 
 ```bash
 pip install moray-ghost
@@ -28,7 +44,7 @@ What `ghost demo` does, live on your machine:
 2. 🖱️ **Watch Ghost drive MS Paint** — your mouse draws a perfect hexagon through the full pipeline (window locks, capability tokens, audit ledger).
 3. 🧊 **3D check** — if Blender is installed, Ghost orbits the default cube with a middle-button drag, verified by pixel diff (`expect_change`).
 
-Full audit trail lands in `data/ghost_audit.jsonl` — replay it color-coded with `python scripts/audit_viewer.py`. Optional local vision (OCR + Qwen2-VL, no cloud): `pip install "moray-ghost[vision]"`.
+Full audit trail lands in `data/ghost_audit.jsonl` — replay it color-coded with `python scripts/audit_viewer.py`. Optional extras: local vision (OCR + Qwen2-VL, no cloud) `pip install "moray-ghost[vision]"`; drawing/macro-anchor endpoints `pip install "moray-ghost[draw]"` (OpenCV is **not** in the core package).
 
 ---
 

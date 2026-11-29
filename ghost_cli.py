@@ -482,7 +482,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_version(_args: argparse.Namespace) -> int:
-    print("moray-ghost v" + "1.0.0" + "  (python " + sys.version.split()[0]
+    try:
+        from importlib.metadata import version as _pkg_version
+        ver = _pkg_version("moray-ghost")
+    except Exception:  # noqa: BLE001  源码直跑（未安装）时的诚实回退
+        ver = "1.0.1"
+    print("moray-ghost v" + ver + "  (python " + sys.version.split()[0]
           + ", " + sys.platform + ")")
     print("safety moat: architectural · license: MIT")
     return 0

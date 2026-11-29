@@ -23,10 +23,19 @@ from app.core import screen_mss  # 先于其他 app 模块：尽早设置 DPI
 from app.core import (auth, authz, audit_sink, backend, config, estop,
                       janitor, macro_store, single_instance, skill_store,
                       task_queue)
-from app.api import browser_routes, chapter_routes, dashboard_routes, draw_routes
+from app.api import browser_routes, chapter_routes, dashboard_routes
 from app.api import operation_routes
 from app.api import environment_routes, macro_routes, routes, skill_routes
 from app.api import task_routes, vl_routes, window_routes
+
+# v1.0.1 打包修复：绘图接口依赖 OpenCV（可选 [draw] extra）。没有 OpenCV 时
+# 跳过该 router（/draw_* 404），核心 API / ghost demo / ghost serve 照常工作。
+try:
+    from app.api import draw_routes
+    _DRAW_ROUTES_AVAILABLE = True
+except ImportError:  # pragma: no cover - 取决于安装的 extras
+    draw_routes = None  # type: ignore[assignment]
+    _DRAW_ROUTES_AVAILABLE = False
 
 config.ensure_dirs()
 config.ensure_token()
@@ -227,7 +236,8 @@ app.include_router(browser_routes.router)
 app.include_router(dashboard_routes.router)
 app.include_router(dashboard_routes.api_router)
 app.include_router(vl_routes.router)   # v0.8.0 /vl/analyze（需 token，只读）
-app.include_router(draw_routes.router)  # v0.9.1 /draw_trajectory（复合绘制动作）
+if _DRAW_ROUTES_AVAILABLE:
+    app.include_router(draw_routes.router)  # v0.9.1 /draw_trajectory（需 [draw] extra）
 app.include_router(skill_routes.router)  # v0.15 阶段三 /skill/*（录制+技能库+回放）
 app.include_router(chapter_routes.router)  # v0.18 网课采集导出（GhostTutor 契约）
 app.include_router(operation_routes.router)  # v0.20 P1 操作树（3D 动作序列编排）
